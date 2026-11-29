@@ -10,9 +10,19 @@ CREATE TABLE IF NOT EXISTS usuarios (
   username VARCHAR(50) NOT NULL UNIQUE,
   password_hash VARCHAR(255) NOT NULL,
   puntos INT NOT NULL DEFAULT 0,
+  pasiva_equipada VARCHAR(40) NULL,
   victorias INT NOT NULL DEFAULT 0,
   derrotas INT NOT NULL DEFAULT 0,
   creado_en TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Pasivas permanentes compradas por cada usuario
+CREATE TABLE IF NOT EXISTS usuario_pasivas (
+  usuario_id INT NOT NULL,
+  pasiva_id VARCHAR(40) NOT NULL,
+  adquirida_en TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (usuario_id, pasiva_id),
+  FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE CASCADE
 );
 
 -- 2. Tabla de preguntas del juego

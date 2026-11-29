@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="title desc">
+  <title id="title">Kernel Quest</title>
+  <desc id="desc">Escudo de aventura con un núcleo de sistema y una espada luminosa</desc>
+  <defs>
+    <linearGradient id="plate" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#172847"/>
+      <stop offset="1" stop-color="#080d1a"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff3a6"/>
+      <stop offset=".48" stop-color="#ffc857"/>
+      <stop offset="1" stop-color="#bd6b24"/>
+    </linearGradient>
+    <linearGradient id="cyan" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#b5fff8"/>
+      <stop offset=".55" stop-color="#48d9df"/>
+      <stop offset="1" stop-color="#2b69a1"/>
+    </linearGradient>
+  </defs>
+  <path d="M64 5 113 24v34c0 31-20 51-49 65C35 109 15 89 15 58V24z" fill="#050914" stroke="#ffe08a" stroke-width="4"/>
+  <path d="M64 13 105 29v29c0 26-16 43-41 56C39 101 23 84 23 58V29z" fill="url(#plate)" stroke="#59e3e3" stroke-width="2"/>
+  <path d="M31 38h66M31 86h66" stroke="#ffffff" stroke-opacity=".13" stroke-width="2"/>
+  <path d="M48 43h32v38H48z" fill="#09101c" stroke="url(#gold)" stroke-width="3"/>
+  <path d="M42 49h6m-6 10h6m-6 10h6m-6 10h6m32-30h6m-6 10h6m-6 10h6m-6 10h6" stroke="#a9f8ef" stroke-width="3"/>
+  <path d="M55 50h18v7H55zm0 11h7v7h-7zm11 0h7v7h-7zm-11 11h18v4H55z" fill="url(#cyan)"/>
+  <path d="m64 22 5 15-5 5-5-5z" fill="url(#gold)" stroke="#fff3c4" stroke-width="1"/>
+  <path d="m64 82 5 13-5 8-5-8z" fill="url(#gold)"/>
+  <path d="m35 58 7-5v21l-7-5zm58-5 7 5v11l-7 5z" fill="#61f0dc"/>
+  <path d="M54 91h20" stroke="#fff0bd" stroke-width="3"/>
+</svg>

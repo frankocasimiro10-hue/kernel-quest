@@ -5,10 +5,13 @@ const cors = require('cors');
 const path = require('path');
 const db = require('./db');
 const { ROLES } = require('./roles');
+const { WORLD } = require('./shared/constants');
+const Physics = require('./shared/physics');
 
 const app = express();
 app.use(cors());
 app.use(express.json());
+app.use('/shared', express.static(path.join(__dirname, 'shared')));
 app.use(express.static(path.join(__dirname, 'public')));
 
 const server = http.createServer(app);
@@ -17,6 +20,7 @@ const io = new Server(server, {
 });
 
 const PORT = process.env.PORT || 3000;
+const DB_NAME = process.env.DB_NAME || 'kernel_quest';
 
 const ESCENARIOS = [
     { id: 'bg-bosque', nombre: '🌲 BOSQUE BINARIO' },
@@ -26,6 +30,29 @@ const ESCENARIOS = [
 ];
 
 const CARGA_CONTRAATAQUE = { facil: 3, medio: 8, dificil: 15 };
+const DURACION_TURNO_SEGUNDOS = 30;
+const DURACION_INACTIVIDAD_SEGUNDOS = 90;
+const COSTO_CURACION = 10;
+const RECOMPENSA_VICTORIA = 25;
+
+const PASIVAS_TIENDA = {
+    filo_kernel: {
+        nombre: 'Filo del Kernel',
+        descripcion: '+10% de daño infligido durante el combate.',
+        costo: 50
+    },
+    muro_firewall: {
+        nombre: 'Muro Firewall',
+        descripcion: 'Reduce en 8% el daño recibido.',
+        costo: 50
+    },
+    cache_cron: {
+        nombre: 'Caché Cron',
+        descripcion: 'Recupera 4 HP al inicio de cada turno propio.',
+        costo: 75
+    }
+};
+const esPasivaTiendaValida = (id) => Object.prototype.hasOwnProperty.call(PASIVAS_TIENDA, id);
 
 // Banco de respaldo local (30 preguntas: 10 Fácil, 10 Medio, 10 Difícil)
 const PREGUNTAS_RESPALDO = {
@@ -112,19 +139,14 @@ async function cargarPreguntasDesdeBD() {
 }
 
 async function asegurarUsuarioEnBD(username) {
-    try {
-        await db.query(
-            `INSERT INTO usuarios (username, password_hash, puntos, victorias, derrotas)
-             VALUES (?, 'guest_session', 0, 0, 0)
-             ON DUPLICATE KEY UPDATE username = username`,
-            [username]
-        );
-        const [rows] = await db.query('SELECT id FROM usuarios WHERE username = ?', [username]);
-        return rows[0] ? rows[0].id : null;
-    } catch (err) {
-        console.error('❌ Error al registrar usuario en MariaDB:', err.message);
-        return null;
-    }
+    await db.query(
+        `INSERT INTO usuarios (username, password_hash, puntos, victorias, derrotas)
+         VALUES (?, 'guest_session', 0, 0, 0)
+         ON DUPLICATE KEY UPDATE username = username`,
+        [username]
+    );
+    const [rows] = await db.query('SELECT id FROM usuarios WHERE username = ?', [username]);
+    return rows[0] ? rows[0].id : null;
 }
 
 async function registrarResultadoCombateEnBD(ganador, perdedor, puntosGanados = 25) {
@@ -149,19 +171,27 @@ async function registrarResultadoCombateEnBD(ganador, perdedor, puntosGanados = 
                 'INSERT INTO combates (jugador1_id, jugador2_id, ganador_id, puntos_ganados) VALUES (?, ?, ?, ?)',
                 [ganadorId, perdedorId, ganadorId, puntosGanados]
             );
+            const ganadorSocket = io.sockets.sockets.get(ganador.id);
+            if (ganadorSocket) {
+                const [rows] = await db.query('SELECT puntos FROM usuarios WHERE id = ?', [ganadorId]);
+                if (rows[0]) {
+                    ganador.puntos = rows[0].puntos;
+                    ganadorSocket.emit('actualizarPuntos', ganador.puntos);
+                }
+            }
         }
     } catch (err) {
         console.error('❌ Error al guardar resultado de combate en MariaDB:', err.message);
     }
 }
 
-// Endpoint REST para consultar el ranking desde la BD
 app.get('/api/ranking', async (req, res) => {
     try {
         const [rows] = await db.query(
             'SELECT id, username, puntos, victorias, derrotas FROM usuarios ORDER BY puntos DESC, victorias DESC LIMIT 10'
         );
-        res.json(rows);
+        const conectados = new Set(Object.values(jugadoresMundo).map(j => j.nombre.toLowerCase()));
+        res.json(rows.map(row => ({ ...row, conectado: conectados.has(row.username.toLowerCase()) })));
     } catch (err) {
         res.status(500).json({ error: 'No se pudo obtener el ranking' });
     }
@@ -169,11 +199,119 @@ app.get('/api/ranking', async (req, res) => {
 
 const jugadoresMundo = {};
 const salasCombate = {};
+let esquemaVerificado = false;
 
-function obtenerZona(x) {
-    if (x < 266) return 1;
-    if (x < 534) return 2;
-    return 3;
+async function asegurarEsquemaTienda() {
+    if (esquemaVerificado) return;
+    try {
+        const [tablas] = await db.query(
+            `SELECT TABLE_NAME FROM information_schema.TABLES
+             WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'usuarios'`,
+            [DB_NAME]
+        );
+        if (Array.isArray(tablas) && tablas.length === 0) {
+            const error = new Error(`No existe la tabla usuarios en ${DB_NAME}.`);
+            error.code = 'KQ_MISSING_USERS_TABLE';
+            throw error;
+        }
+
+        const [columnas] = await db.query(
+            `SELECT COLUMN_NAME FROM information_schema.COLUMNS
+             WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'usuarios'`,
+            [DB_NAME]
+        );
+        if (Array.isArray(columnas) && columnas.length > 0) {
+            const nombresColumnas = new Set(columnas.map(c => c.COLUMN_NAME));
+            if (!nombresColumnas.has('id') || !nombresColumnas.has('puntos')) {
+                const error = new Error('Falta la clave id o la columna puntos en usuarios.');
+                error.code = 'KQ_INCOMPLETE_USERS_TABLE';
+                throw error;
+            }
+            if (!nombresColumnas.has('pasiva_equipada')) {
+                await db.query('ALTER TABLE usuarios ADD COLUMN pasiva_equipada VARCHAR(40) NULL');
+            }
+        }
+
+        await db.query(
+            `CREATE TABLE IF NOT EXISTS usuario_pasivas (
+                usuario_id INT NOT NULL,
+                pasiva_id VARCHAR(40) NOT NULL,
+                adquirida_en TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (usuario_id, pasiva_id),
+                FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE CASCADE
+            )`
+        );
+        esquemaVerificado = true;
+    } catch (err) {
+        if (err.code !== 'KQ_MISSING_USERS_TABLE' && err.code !== 'KQ_INCOMPLETE_USERS_TABLE') {
+            await db.query('SELECT id, puntos, pasiva_equipada FROM usuarios LIMIT 1');
+            await db.query('SELECT usuario_id, pasiva_id FROM usuario_pasivas LIMIT 1');
+            esquemaVerificado = true;
+            return;
+        }
+        throw err;
+    }
+}
+
+function mensajeErrorTienda(err) {
+    if (!err) return 'No se pudo cargar la tienda. Revisa MariaDB.';
+    if (err.code === 'AUTH_SWITCH_PLUGIN_ERROR' || err.code === 'AUTH_PLUGIN_ERROR') {
+        return 'El plugin de autenticación de MariaDB no es compatible con este conector. Configura contraseña estándar para el usuario de DB.';
+    }
+    if (err.code === 'ER_ACCESS_DENIED_ERROR' || err.code === 'ER_DBACCESS_DENIED_ERROR') {
+        return 'MariaDB rechazó el acceso. Revisa DB_USER, DB_PASS y permisos en la base kernel_quest.';
+    }
+    if (err.code === 'ER_TABLEACCESS_DENIED_ERROR' || err.code === 'ER_SPECIFIC_ACCESS_DENIED_ERROR') {
+        return 'Faltan permisos en MariaDB sobre usuarios o usuario_pasivas.';
+    }
+    if (err.code === 'ECONNREFUSED' || err.code === 'ETIMEDOUT' || err.code === 'PROTOCOL_CONNECTION_LOST') {
+        return 'No hay conexión con MariaDB. Verifica que el servicio mariadb esté activo.';
+    }
+    if (err.code === 'ER_BAD_DB_ERROR' || err.code === 'KQ_MISSING_USERS_TABLE' || err.code === 'ER_NO_SUCH_TABLE') {
+        return 'Falta la base o tablas en MariaDB. Importa sql/database.sql y el ALTER TABLE de usuario_pasivas.';
+    }
+    if (err.code === 'KQ_INCOMPLETE_USERS_TABLE' || err.code === 'ER_BAD_FIELD_ERROR') {
+        return 'Faltan columnas en usuarios o usuario_pasivas (revisa pasiva_equipada).';
+    }
+    return `No se pudo cargar la tienda (${err.code || 'DB_ERROR'}). Revisa los logs del servidor.`;
+}
+
+async function obtenerEstadoTienda(jugador) {
+    if (!jugador.usuarioId) {
+        const err = new Error(jugador.errorConexionTienda || 'Cuenta sin vincular a MariaDB.');
+        err.code = 'KQ_NO_USER_ID';
+        throw err;
+    }
+    await asegurarEsquemaTienda();
+    const [rows] = await db.query(
+        'SELECT puntos, pasiva_equipada FROM usuarios WHERE id = ?',
+        [jugador.usuarioId]
+    );
+    if (!rows[0]) throw new Error('No se encontró la cuenta del jugador.');
+    const [pasivas] = await db.query(
+        'SELECT pasiva_id FROM usuario_pasivas WHERE usuario_id = ?',
+        [jugador.usuarioId]
+    );
+    return {
+        puntos: rows[0].puntos,
+        equipadas: rows[0].pasiva_equipada,
+        compradas: pasivas.map(row => row.pasiva_id),
+        catalogo: PASIVAS_TIENDA
+    };
+}
+
+function emitirEstadoTienda(socket, jugador) {
+    obtenerEstadoTienda(jugador)
+        .then(estado => {
+            jugador.puntos = estado.puntos;
+            jugador.pasivaTienda = estado.equipadas;
+            jugador.pasivasCompradas = estado.compradas;
+            socket.emit('estadoTienda', estado);
+        })
+        .catch(err => {
+            console.error('❌ Error al cargar la tienda:', err.code || 'ERROR', err.message);
+            socket.emit('errorTienda', jugador.errorConexionTienda || mensajeErrorTienda(err));
+        });
 }
 
 function mezclar(arr) {
@@ -200,7 +338,29 @@ function limpiarTimerSala(sala) {
     if (sala && sala.timerPregunta) {
         clearInterval(sala.timerPregunta);
         sala.timerPregunta = null;
+        io.to(sala.salaId).emit('faseTimer', null);
     }
+}
+
+function marcarActividad(sala, jugadorId) {
+    sala.ultimaActividad[jugadorId] = Date.now();
+}
+
+function iniciarTimerTurnoSala(sala, callbackTimeout, tipo = 'accion') {
+    if (!sala || sala.estado === 'fin' || salasCombate[sala.salaId] !== sala) return;
+    limpiarTimerSala(sala);
+    sala.tiempoRestante = DURACION_TURNO_SEGUNDOS;
+    sala.tipoTimer = tipo;
+    io.to(sala.salaId).emit('faseTimer', { tipo, jugadorId: sala.jugadores[sala.turnoIndex].id });
+    io.to(sala.salaId).emit('tickTiempo', sala.tiempoRestante);
+    sala.timerPregunta = setInterval(() => {
+        sala.tiempoRestante--;
+        io.to(sala.salaId).emit('tickTiempo', sala.tiempoRestante);
+        if (sala.tiempoRestante <= 0) {
+            limpiarTimerSala(sala);
+            callbackTimeout();
+        }
+    }, 1000);
 }
 
 function resetearEstadosCombate(j) {
@@ -245,6 +405,8 @@ function crearInstanciaCombate(j1, j2, zonaId) {
         preguntaActual: null,
         contraataqueInfo: null,
         timerPregunta: null,
+        timerInactividad: null,
+        ultimaActividad: { [j1.id]: Date.now(), [j2.id]: Date.now() },
         tiempoRestante: 0,
         baraja: { facil: [], medio: [], dificil: [] }
     };
@@ -255,6 +417,24 @@ function crearInstanciaCombate(j1, j2, zonaId) {
     const s2 = io.sockets.sockets.get(j2.id);
     if (s1) s1.join(salaId);
     if (s2) s2.join(salaId);
+
+    sala.timerInactividad = setInterval(() => {
+        if (sala.estado === 'fin' || salasCombate[sala.salaId] !== sala) return;
+        const ahora = Date.now();
+        let jugadorMasInactivo = null;
+        for (const jugador of sala.jugadores) {
+            const restante = Math.max(0, DURACION_INACTIVIDAD_SEGUNDOS - Math.floor((ahora - sala.ultimaActividad[jugador.id]) / 1000));
+            if (restante === 0) {
+                const rival = sala.jugadores.find(p => p.id !== jugador.id);
+                cerrarCombate(sala, rival, jugador, `${jugador.nombre} perdió por inactividad.`);
+                return;
+            }
+            if (!jugadorMasInactivo || restante < jugadorMasInactivo.segundos) {
+                jugadorMasInactivo = { jugadorId: jugador.id, nombre: jugador.nombre, segundos: restante };
+            }
+        }
+        if (jugadorMasInactivo) io.to(sala.salaId).emit('tickInactividad', jugadorMasInactivo);
+    }, 1000);
 
     prepararTurnoSala(sala, `⚔️ ¡DUELO INICIADO en ${escenario.nombre}!`);
 }
@@ -312,6 +492,7 @@ function calcularDano(atacante, defensor, tipoDaño, multiplicador = 1.0, perfor
     if (defensor.debuffDefTurnos > 0) def = Math.max(0, Math.round(def * 0.60));
 
     let bruto = atk * multiplicador;
+    if (atacante.pasivaTienda === 'filo_kernel') bruto *= 1.10;
     if (atacante.buffAtk) { bruto *= 1.40; atacante.buffAtk = false; }
     if (atacante.sobrevoltaje) { bruto *= 1.20; atacante.sobrevoltaje = false; }
     if (atacante.despertarTurnos > 0 && ROLES[atacante.rol].posturaDespertar === 'ATAQUE') bruto *= 1.20;
@@ -324,6 +505,7 @@ function calcularDano(atacante, defensor, tipoDaño, multiplicador = 1.0, perfor
     let dano = bruto - (def * 0.55);
 
     if (defensor.buffDefTurnos > 0) dano *= 0.60;
+    if (defensor.pasivaTienda === 'muro_firewall') dano *= 0.92;
     if (defensor.despertarTurnos > 0 && ROLES[defensor.rol].posturaDespertar === 'DEFENSA') dano *= 0.80;
     if (defensor.debuffVulnTurnos > 0) dano *= 1.25;
     if (defensor.corrupcionTurnos > 0) dano *= 1.15;
@@ -349,10 +531,15 @@ function reducirContadores(j) {
 }
 
 function cerrarCombate(sala, ganador, perdedor, motivoExtra = '') {
+    if (!sala || sala.estado === 'fin' || salasCombate[sala.salaId] !== sala) return false;
     limpiarTimerSala(sala);
+    if (sala.timerInactividad) {
+        clearInterval(sala.timerInactividad);
+        sala.timerInactividad = null;
+    }
     sala.estado = 'fin';
 
-    registrarResultadoCombateEnBD(ganador, perdedor, 25);
+    registrarResultadoCombateEnBD(ganador, perdedor, RECOMPENSA_VICTORIA);
 
     io.to(sala.salaId).emit('finDuelo', {
         ganador: ganador.nombre,
@@ -364,8 +551,8 @@ function cerrarCombate(sala, ganador, perdedor, motivoExtra = '') {
         if (perdedor && jugadoresMundo[perdedor.id]) {
             perdedor.enCombate = false;
             perdedor.salaCombate = null;
-            perdedor.x = 80 + Math.floor(Math.random() * 120);
-            perdedor.y = 120 + Math.floor(Math.random() * 200);
+            perdedor.x = 120 + Math.floor(Math.random() * 220);
+            perdedor.y = 140 + Math.floor(Math.random() * 380);
             perdedor.zonaId = 1;
             perdedor.hp = Math.max(1, Math.round(perdedor.hpMax * 0.5));
             const sp = io.sockets.sockets.get(perdedor.id);
@@ -385,10 +572,11 @@ function cerrarCombate(sala, ganador, perdedor, motivoExtra = '') {
         }
         delete salasCombate[sala.salaId];
     }, 3000);
+    return true;
 }
 
 function prepararTurnoSala(sala, mensajePrevio = '') {
-    if (!salasCombate[sala.salaId]) return;
+    if (!sala || sala.estado === 'fin' || salasCombate[sala.salaId] !== sala) return;
     limpiarTimerSala(sala);
     const activo = sala.jugadores[sala.turnoIndex];
     const oponente = sala.jugadores[1 - sala.turnoIndex];
@@ -398,6 +586,11 @@ function prepararTurnoSala(sala, mensajePrevio = '') {
         const curado = Math.min(activo.hpMax - activo.hp, 8);
         activo.hp += curado;
         if (curado > 0) logs.push(`✨ Regeneración Cron: +${curado} HP.`);
+    }
+    if (activo.pasivaTienda === 'cache_cron') {
+        const curado = Math.min(activo.hpMax - activo.hp, 4);
+        activo.hp += curado;
+        if (curado > 0) logs.push(`💾 Caché Cron: +${curado} HP.`);
     }
     if (activo.debuffRolTurnos > 0 && ['clerigo_purificador', 'tejedor_vacio', 'nigromante_cripta', 'tecnomante'].includes(activo.rol)) {
         activo.hp = Math.max(1, activo.hp - 6);
@@ -422,13 +615,21 @@ function prepararTurnoSala(sala, mensajePrevio = '') {
             pasiva: ROLES[activo.rol].pasiva,
             debuff: ROLES[activo.rol].debuffFallo
         });
+        iniciarTimerTurnoSala(sala, () => {
+            if (!sala || sala.estado !== 'evento_pasiva') return;
+            sala.estado = 'eligiendo';
+            emitirEstadoSala(sala, `⏰ ${activo.nombre} no respondió al Oráculo. Elige tu acción.`);
+            iniciarTimerTurnoSala(sala, () => finalizarTurnoSala(sala, `⏰ ${activo.nombre} perdió su turno por inactividad.`));
+        }, 'oraculo');
     } else {
         sala.estado = 'eligiendo';
         emitirEstadoSala(sala, logs.join(' ') + ` ▶ Turno de ${activo.nombre}.`);
+        iniciarTimerTurnoSala(sala, () => finalizarTurnoSala(sala, `⏰ ${activo.nombre} perdió su turno por no elegir una acción.`));
     }
 }
 
 function finalizarTurnoSala(sala, log, explicacion = null, efecto = null) {
+    if (!sala || sala.estado === 'fin' || salasCombate[sala.salaId] !== sala) return;
     limpiarTimerSala(sala);
     const activo = sala.jugadores[sala.turnoIndex];
     const oponente = sala.jugadores[1 - sala.turnoIndex];
@@ -448,17 +649,6 @@ function finalizarTurnoSala(sala, log, explicacion = null, efecto = null) {
         sala.turnoIndex = 1 - sala.turnoIndex;
         prepararTurnoSala(sala);
     }, explicacion ? 2800 : 1600);
-}
-
-function iniciarTimer10sSala(sala, callbackTimeout) {
-    limpiarTimerSala(sala);
-    sala.tiempoRestante = 10;
-    io.to(sala.salaId).emit('tickTiempo', sala.tiempoRestante);
-    sala.timerPregunta = setInterval(() => {
-        sala.tiempoRestante--;
-        io.to(sala.salaId).emit('tickTiempo', sala.tiempoRestante);
-        if (sala.tiempoRestante <= 0) callbackTimeout();
-    }, 1000);
 }
 
 function procesarContraataqueSala(sala, idx, porTiempo = false) {
@@ -557,7 +747,7 @@ function procesarRespuestaSala(sala, idx, porTiempo = false) {
                 conTiempo: true
             });
             io.to(activo.id).emit('oponenteOcupado', `⚡ ${oponente.nombre} está ejecutando un CONTRAATAQUE...`);
-            iniciarTimer10sSala(sala, () => procesarContraataqueSala(sala, -1, true));
+            iniciarTimerTurnoSala(sala, () => procesarContraataqueSala(sala, -1, true), 'contraataque');
             return;
         }
 
@@ -634,8 +824,8 @@ function procesarRespuestaSala(sala, idx, porTiempo = false) {
         oponente.buffDefTurnos = 0;
         oponente.sobrevoltaje = false;
         oponente.escudoCuantico = false;
-        log = `✨ ¡${activo.nombre} usa ${hab.nombre} y PURGA todos los buffs de ${oponente.nombre}!`;
-        efecto = { tipo: 'debuff', texto: '✨ PURGADO' };
+        log = `✨ ¡${activo.nombre} usa ${hab.nombre} y PURGA los buffs activos de ${oponente.nombre}!`;
+        efecto = { tipo: 'buff', texto: '✨ BUFFS PURGADOS' };
     }
 
     log += aplicarEfectoAleatorio(activo, oponente);
@@ -652,6 +842,7 @@ setInterval(() => {
         rama: j.rama,
         icono: j.icono,
         color: j.color,
+        puntos: j.puntos,
         x: j.x,
         y: j.y,
         zonaId: j.zonaId,
@@ -660,7 +851,7 @@ setInterval(() => {
         enCombate: j.enCombate
     }));
     io.emit('estadoMundo', lista);
-}, 50);
+}, WORLD.tickIntervalMs);
 
 io.on('connection', (socket) => {
     socket.emit('catalogoRoles', ROLES);
@@ -678,10 +869,43 @@ io.on('connection', (socket) => {
         const facValida = faccion === 'RENEGADOS' ? 'RENEGADOS' : 'ALIANZA';
         const nombreLimpio = (nombre || '').trim().substring(0, 12) || `Heroe${Math.floor(Math.random() * 99)}`;
 
-        await asegurarUsuarioEnBD(nombreLimpio);
+        let usuarioId = null;
+        let errorConexionTienda = null;
+        try {
+            await asegurarEsquemaTienda();
+            usuarioId = await asegurarUsuarioEnBD(nombreLimpio);
+        } catch (err) {
+            console.error('❌ No se pudo preparar la cuenta/tienda en MariaDB:', err.code || 'ERROR', err.message);
+            errorConexionTienda = mensajeErrorTienda(err);
+        }
+
+        let puntos = 0;
+        let pasivaTienda = null;
+        let pasivasCompradas = [];
+        if (usuarioId) {
+            try {
+                const [perfil] = await db.query(
+                    'SELECT puntos, pasiva_equipada FROM usuarios WHERE id = ?',
+                    [usuarioId]
+                );
+                const [pasivas] = await db.query(
+                    'SELECT pasiva_id FROM usuario_pasivas WHERE usuario_id = ?',
+                    [usuarioId]
+                );
+                puntos = perfil[0] ? perfil[0].puntos : 0;
+                pasivaTienda = perfil[0] ? perfil[0].pasiva_equipada : null;
+                pasivasCompradas = pasivas.map(row => row.pasiva_id);
+            } catch (err) {
+                console.error('❌ Error al cargar la cartera del jugador:', err.code || 'ERROR', err.message);
+                errorConexionTienda = mensajeErrorTienda(err);
+            }
+        } else if (!errorConexionTienda) {
+            errorConexionTienda = 'No se pudo vincular tu cuenta con MariaDB.';
+        }
 
         const jugador = {
             id: socket.id,
+            usuarioId,
             nombre: nombreLimpio,
             faccion: facValida,
             rol: rolValido,
@@ -692,11 +916,15 @@ io.on('connection', (socket) => {
             color2: r.color2,
             hpMax: r.hpMax,
             hp: r.hpMax,
+            puntos,
+            pasivaTienda,
+            pasivasCompradas,
+            errorConexionTienda,
             stats: { ...r.stats },
             menu: r.menu,
             pasivaInfo: r.pasiva,
-            x: 80 + Math.floor(Math.random() * 140),
-            y: 120 + Math.floor(Math.random() * 200),
+            x: 110 + Math.floor(Math.random() * 240),
+            y: 120 + Math.floor(Math.random() * 420),
             zonaId: 1,
             enCombate: false,
             salaCombate: null
@@ -705,6 +933,7 @@ io.on('connection', (socket) => {
         jugadoresMundo[socket.id] = jugador;
 
         socket.emit('ingresoExitoso', jugador);
+        if (errorConexionTienda) socket.emit('avisoMundo', `⚠️ Tienda/BD: ${errorConexionTienda}`);
 
         if (esClaseOculta) {
             io.emit('avisoMundo', `👑 ¡EVENTO 1%! ${jugador.nombre} ha despertado la Clase Oculta: SABIO DE LA FUENTE ÚNICA!`);
@@ -715,19 +944,45 @@ io.on('connection', (socket) => {
         const j = jugadoresMundo[socket.id];
         if (!j || j.enCombate) return;
 
-        const vel = 6;
-        const nx = Math.max(24, Math.min(776, j.x + (Math.sign(dx) * vel)));
-        const ny = Math.max(30, Math.min(410, j.y + (Math.sign(dy) * vel)));
-        j.x = nx;
-        j.y = ny;
-        j.zonaId = obtenerZona(nx);
+        const siguiente = Physics.movePlayer(j, { dx, dy });
+        j.x = siguiente.x;
+        j.y = siguiente.y;
+        j.zonaId = Physics.getZoneId(siguiente.x);
     });
 
     socket.on('descansar', () => {
         const j = jugadoresMundo[socket.id];
         if (!j || j.enCombate || j.zonaId !== 1) return;
-        j.hp = j.hpMax;
-        socket.emit('avisoMundo', '💚 Has descansado en Ciudad Alianza. HP restaurado al 100%.');
+        if (j.curando) return;
+        if (j.hp >= j.hpMax) {
+            socket.emit('avisoMundo', 'Ya tienes la vida completa.');
+            return;
+        }
+        if (!j.usuarioId) {
+            socket.emit('avisoMundo', j.errorConexionTienda || 'No se pudo consultar tu saldo en MariaDB.');
+            return;
+        }
+        j.curando = true;
+        db.query(
+            'UPDATE usuarios SET puntos = puntos - ? WHERE id = ? AND puntos >= ?',
+            [COSTO_CURACION, j.usuarioId, COSTO_CURACION]
+        ).then(async ([result]) => {
+            if (result.affectedRows === 0) {
+                socket.emit('avisoMundo', `Necesitas ${COSTO_CURACION} puntos para curarte.`);
+                return;
+            }
+            const [rows] = await db.query('SELECT puntos FROM usuarios WHERE id = ?', [j.usuarioId]);
+            if (!rows[0]) return;
+            j.hp = j.hpMax;
+            j.puntos = rows[0].puntos;
+            socket.emit('actualizarPuntos', j.puntos);
+            socket.emit('avisoMundo', `💚 Curación completa por ${COSTO_CURACION} puntos.`);
+        }).catch(err => {
+            console.error('❌ Error al cobrar la curación:', err.message);
+            socket.emit('avisoMundo', 'No se pudo completar la curación. Inténtalo de nuevo.');
+        }).finally(() => {
+            j.curando = false;
+        });
     });
 
     socket.on('retarJugador', (objetivoId) => {
@@ -748,7 +1003,7 @@ io.on('connection', (socket) => {
         }
 
         const dist = Math.hypot(retador.x - objetivo.x, retador.y - objetivo.y);
-        if (dist > 95) {
+        if (dist > 150) {
             socket.emit('avisoMundo', '⚠️ Acércate más para iniciar el combate.');
             return;
         }
@@ -759,10 +1014,169 @@ io.on('connection', (socket) => {
     socket.on('reaccion', (mensaje) => {
         const j = jugadoresMundo[socket.id];
         if (!j || !j.salaCombate) return;
+        const sala = salasCombate[j.salaCombate];
+        if (sala) marcarActividad(sala, j.id);
         io.to(j.salaCombate).emit('mostrarReaccion', {
             autor: j.nombre,
             texto: String(mensaje || '').substring(0, 24)
         });
+    });
+
+    socket.on('abrirTienda', () => {
+        const jugador = jugadoresMundo[socket.id];
+        if (jugador && !jugador.enCombate) emitirEstadoTienda(socket, jugador);
+    });
+
+    socket.on('comprarPasiva', async (pasivaId) => {
+        const jugador = jugadoresMundo[socket.id];
+        const pasiva = PASIVAS_TIENDA[pasivaId];
+        if (!jugador || jugador.enCombate || !esPasivaTiendaValida(pasivaId)) return;
+        if (!jugador.usuarioId) {
+            socket.emit('errorTienda', jugador.errorConexionTienda || 'No se pudo cargar tu cuenta. Verifica MariaDB.');
+            return;
+        }
+
+        let connection;
+        try {
+            await asegurarEsquemaTienda();
+            connection = await db.getConnection();
+            await connection.beginTransaction();
+            const [usuarios] = await connection.query(
+                'SELECT puntos FROM usuarios WHERE id = ? FOR UPDATE',
+                [jugador.usuarioId]
+            );
+            if (!usuarios[0]) throw new Error('No se encontró la cuenta.');
+            const [compradas] = await connection.query(
+                'SELECT pasiva_id FROM usuario_pasivas WHERE usuario_id = ? AND pasiva_id = ?',
+                [jugador.usuarioId, pasivaId]
+            );
+            if (compradas.length > 0) throw new Error('Ya tienes esta pasiva.');
+            if (usuarios[0].puntos < pasiva.costo) throw new Error('No tienes puntos suficientes.');
+
+            await connection.query('UPDATE usuarios SET puntos = puntos - ? WHERE id = ?', [pasiva.costo, jugador.usuarioId]);
+            await connection.query(
+                'INSERT INTO usuario_pasivas (usuario_id, pasiva_id) VALUES (?, ?)',
+                [jugador.usuarioId, pasivaId]
+            );
+            await connection.commit();
+            emitirEstadoTienda(socket, jugador);
+        } catch (err) {
+            if (connection) {
+                try {
+                    await connection.rollback();
+                } catch (rollbackError) {
+                    console.error('❌ Error al revertir la compra de pasiva:', rollbackError.message);
+                }
+            }
+            if (err.message !== 'Ya tienes esta pasiva.' && err.message !== 'No tienes puntos suficientes.') {
+                console.error('❌ Error al comprar pasiva:', err.code || 'ERROR', err.message);
+                socket.emit('errorTienda', mensajeErrorTienda(err));
+            } else {
+                socket.emit('errorTienda', err.message);
+            }
+        } finally {
+            if (connection) connection.release();
+        }
+    });
+
+    socket.on('equiparPasiva', async (pasivaId) => {
+        const jugador = jugadoresMundo[socket.id];
+        if (!jugador || jugador.enCombate || (pasivaId !== null && !esPasivaTiendaValida(pasivaId))) return;
+        if (!jugador.usuarioId) {
+            socket.emit('errorTienda', jugador.errorConexionTienda || 'No se pudo cargar tu cuenta. Verifica MariaDB.');
+            return;
+        }
+        try {
+            await asegurarEsquemaTienda();
+            if (pasivaId !== null) {
+                const [compradas] = await db.query(
+                    'SELECT pasiva_id FROM usuario_pasivas WHERE usuario_id = ? AND pasiva_id = ?',
+                    [jugador.usuarioId, pasivaId]
+                );
+                if (compradas.length === 0) {
+                    socket.emit('errorTienda', 'Primero debes comprar esa pasiva.');
+                    return;
+                }
+            }
+            await db.query('UPDATE usuarios SET pasiva_equipada = ? WHERE id = ?', [pasivaId, jugador.usuarioId]);
+            jugador.pasivaTienda = pasivaId;
+            emitirEstadoTienda(socket, jugador);
+        } catch (err) {
+            console.error('❌ Error al equipar pasiva:', err.code || 'ERROR', err.message);
+            socket.emit('errorTienda', mensajeErrorTienda(err));
+        }
+    });
+
+    socket.on('enviarChat', (payload, acknowledge) => {
+        const responder = (ok, mensaje) => {
+            if (typeof acknowledge === 'function') acknowledge({ ok, mensaje });
+        };
+        const jugador = jugadoresMundo[socket.id];
+        if (!jugador) {
+            const mensaje = 'Entra al mundo antes de usar el chat.';
+            socket.emit('errorChat', mensaje);
+            responder(false, mensaje);
+            return;
+        }
+        const { texto, canal } = payload && typeof payload === 'object' ? payload : {};
+        const contenido = String(texto || '').trim().slice(0, 160);
+        if (!contenido) {
+            responder(false, 'Escribe un mensaje antes de enviarlo.');
+            return;
+        }
+        if (canal !== 'mundo' && canal !== 'combate') {
+            const mensaje = 'El canal seleccionado no es válido.';
+            socket.emit('errorChat', mensaje);
+            responder(false, mensaje);
+            return;
+        }
+        const ahora = Date.now();
+        if (ahora - (socket.data.ultimoChat || 0) < 700) {
+            const mensaje = 'Espera un momento antes de enviar otro mensaje.';
+            socket.emit('errorChat', mensaje);
+            responder(false, mensaje);
+            return;
+        }
+        if (canal === 'combate') {
+            if (!jugador.salaCombate || !salasCombate[jugador.salaCombate]) {
+                const error = 'El chat de combate solo está disponible durante un duelo.';
+                socket.emit('errorChat', error);
+                responder(false, error);
+                return;
+            }
+            marcarActividad(salasCombate[jugador.salaCombate], jugador.id);
+        }
+        socket.data.ultimoChat = ahora;
+        const mensaje = { autor: jugador.nombre, texto: contenido, hora: ahora };
+        if (canal === 'combate') {
+            io.to(jugador.salaCombate).emit('mensajeChat', { ...mensaje, canal });
+        } else {
+            io.emit('mensajeChat', { ...mensaje, canal: 'mundo' });
+        }
+        responder(true, 'Mensaje enviado.');
+    });
+
+    socket.on('retirarse', (acknowledge) => {
+        const responder = (ok, mensaje) => {
+            if (typeof acknowledge === 'function') acknowledge({ ok, mensaje });
+        };
+        const jugador = jugadoresMundo[socket.id];
+        if (!jugador || !jugador.salaCombate) {
+            responder(false, 'No estás en un combate activo.');
+            return;
+        }
+        const sala = salasCombate[jugador.salaCombate];
+        if (!sala || sala.estado === 'fin') {
+            responder(false, 'El combate ya terminó.');
+            return;
+        }
+        marcarActividad(sala, jugador.id);
+        const rival = sala.jugadores.find(p => p.id !== jugador.id);
+        if (!rival || !cerrarCombate(sala, rival, jugador, `${jugador.nombre} se retiró y registra una derrota.`)) {
+            responder(false, 'No se pudo completar la retirada. El combate ya pudo haber terminado.');
+            return;
+        }
+        responder(true, 'Retirada registrada como derrota.');
     });
 
     socket.on('decisionPasiva', (aceptar) => {
@@ -772,10 +1186,13 @@ io.on('connection', (socket) => {
         if (!sala || sala.estado !== 'evento_pasiva') return;
         const activo = sala.jugadores[sala.turnoIndex];
         if (activo.id !== socket.id) return;
+        marcarActividad(sala, socket.id);
+        limpiarTimerSala(sala);
 
         if (!aceptar) {
             sala.estado = 'eligiendo';
             emitirEstadoSala(sala, `${activo.nombre} saltó el reto del Oráculo. Elige tu acción.`);
+            iniciarTimerTurnoSala(sala, () => finalizarTurnoSala(sala, `⏰ ${activo.nombre} perdió su turno por no elegir una acción.`));
             return;
         }
 
@@ -790,8 +1207,8 @@ io.on('connection', (socket) => {
             opciones: sala.preguntaActual.opciones,
             conTiempo: true
         });
-        socket.to(sala.salaId).emit('oponenteOcupado', `${activo.nombre} aceptó el Reto de Pasiva (10s)...`);
-        iniciarTimer10sSala(sala, () => procesarRespuestaSala(sala, -1, true));
+        socket.to(sala.salaId).emit('oponenteOcupado', `${activo.nombre} aceptó el Reto de Pasiva (30s)...`);
+        iniciarTimerTurnoSala(sala, () => procesarRespuestaSala(sala, -1, true), 'pregunta');
     });
 
     socket.on('ejecutarOpcion', ({ categoria, indice }) => {
@@ -806,6 +1223,8 @@ io.on('connection', (socket) => {
         const lista = ROLES[activo.rol].menu[categoria];
         if (!lista || !lista[indice]) return;
         const hab = lista[indice];
+        marcarActividad(sala, socket.id);
+        limpiarTimerSala(sala);
 
         if (hab.libre) {
             const dano = calcularDano(activo, oponente, hab.dañoTipo, hab.mult);
@@ -825,11 +1244,11 @@ io.on('connection', (socket) => {
             dificultad: hab.dificultad.toUpperCase(),
             pregunta: sala.preguntaActual.pregunta,
             opciones: sala.preguntaActual.opciones,
-            conTiempo: !!hab.esBuffDebuff
+            conTiempo: true
         });
         socket.to(sala.salaId).emit('oponenteOcupado', `${activo.nombre} prepara ${hab.nombre} [${hab.dificultad.toUpperCase()}]...`);
 
-        if (hab.esBuffDebuff) iniciarTimer10sSala(sala, () => procesarRespuestaSala(sala, -1, true));
+        iniciarTimerTurnoSala(sala, () => procesarRespuestaSala(sala, -1, true), 'pregunta');
     });
 
     socket.on('responder', (idx) => {
@@ -840,12 +1259,18 @@ io.on('connection', (socket) => {
 
         if (sala.estado === 'contraataque' && sala.contraataqueInfo) {
             const defensor = sala.jugadores[sala.contraataqueInfo.defensorIdx];
-            if (defensor.id === socket.id) procesarContraataqueSala(sala, idx, false);
+            if (defensor.id === socket.id) {
+                marcarActividad(sala, socket.id);
+                procesarContraataqueSala(sala, idx, false);
+            }
             return;
         }
 
         const activo = sala.jugadores[sala.turnoIndex];
-        if (activo.id === socket.id) procesarRespuestaSala(sala, idx, false);
+        if (sala.estado === 'respondiendo' && activo.id === socket.id) {
+            marcarActividad(sala, socket.id);
+            procesarRespuestaSala(sala, idx, false);
+        }
     });
 
     socket.on('disconnect', () => {
@@ -861,8 +1286,13 @@ io.on('connection', (socket) => {
     });
 });
 
-cargarPreguntasDesdeBD().finally(() => {
+Promise.all([
+    cargarPreguntasDesdeBD(),
+    asegurarEsquemaTienda()
+        .then(() => console.log('🛒 Conexión y esquema de MariaDB para la tienda verificados.'))
+        .catch(err => console.error('❌ No se pudo verificar el esquema de la tienda:', err.code || 'ERROR', err.message))
+]).finally(() => {
     server.listen(PORT, '0.0.0.0', () => {
-        console.log(`🐉 KERNEL QUEST v2.0 activo en http://localhost:${PORT}`);
+        console.log(`Kernel Quest: Debian Cronicles activo en http://localhost:${PORT}`);
     });
 });

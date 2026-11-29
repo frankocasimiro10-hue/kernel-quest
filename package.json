@@ -1,7 +1,7 @@
 {
   "name": "kernel-quest",
   "version": "1.0.0",
-  "description": "Kernel Quest: Debian Chronicles - RPG por turnos multijugador de SO y Linux Debian",
+  "description": "Kernel Quest: Debian Cronicles - RPG por turnos multijugador de SO y Linux Debian",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
