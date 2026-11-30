@@ -18,7 +18,8 @@ Videojuego multijugador en tiempo real con mundo 2D y duelos PvP por turnos impu
 11. [Base de datos](#base-de-datos)
 12. [Reglas de negocio](#reglas-de-negocio)
 13. [Solución de problemas](#solución-de-problemas)
-14. [Autores](#autores)
+14. [Historial de versiones](#historial-de-versiones)
+15. [Autores](#autores)
 
 ---
 
@@ -107,20 +108,34 @@ Al iniciar, el servidor comprueba la conexión a MariaDB y prepara las estructur
 ```bash
 node server.js
 ```
-Abre tu navegador en **`http://localhost:3000`**.
+Este comando inicia el juego en la máquina donde se ejecuta. Para probarlo localmente desde VS Code, abre **http://127.0.0.1:3000**. Para entrar a la instancia desplegada en Debian, no inicies otra copia local: usa el túnel SSH descrito en [Credenciales de acceso](#credenciales-de-acceso).
 
 ---
 
 ## 🔐 Credenciales de acceso
-Por seguridad, las contraseñas reales no se suben al repositorio (`.env` está excluido en `.gitignore`). Referencia de acceso local en el entorno de pruebas:
+Las credenciales reales no se guardan en este README ni en el repositorio. `.env` está excluido en `.gitignore`.
 
-- **Aplicación web:** `http://localhost:3000` (acceso libre eligiendo Alias, Facción y Rol).
-- **API de Ranking:** `http://localhost:3000/api/ranking`
-- **Base de datos (plantilla `.env.example`):**
-  - Host: `localhost`
-  - Base de datos: `kernel_quest`
-  - Usuario de pruebas: `kernel_user` *(configurar contraseña en `.env`)*
-- **Servidor Debian (entorno VM):** Usuario `sistema` vía SSH (puerto `2222`).
+### Acceso a la aplicación alojada en Debian mediante túnel SSH
+El túnel conecta el puerto local de tu computadora con el puerto `3000` del servidor Node.js en Debian. En Windows, abre PowerShell y ejecuta:
+
+```powershell
+ssh -N -L 3000:127.0.0.1:3000 -p 2222 sistema@127.0.0.1
+```
+
+Esta configuración asume que VirtualBox reenvía el puerto anfitrión `2222` al puerto SSH `22` de Debian y que `node server.js` está activo en la VM escuchando en el puerto `3000`. Mantén esa ventana abierta y visita **http://127.0.0.1:3000**. Aunque la dirección del navegador usa `127.0.0.1`, el túnel lleva la conexión al servidor Debian; no inicia ni utiliza el servidor local de VS Code.
+
+Si el puerto local `3000` ya está ocupado, usa otro puerto local, por ejemplo:
+
+```powershell
+ssh -N -L 3001:127.0.0.1:3000 -p 2222 sistema@127.0.0.1
+```
+
+En ese caso abre **http://127.0.0.1:3001**. Si Debian no está en una VM local, sustituye `127.0.0.1` después de `@` por la dirección del servidor SSH y usa el puerto SSH que corresponda.
+
+- **Acceso SSH documentado:** usuario `sistema`, puerto anfitrión `2222`; autentícate con la contraseña o clave SSH que se configuró para ese usuario. No hay una contraseña predeterminada en el proyecto.
+- **Acceso al juego:** no requiere cuenta ni contraseña; se ingresa con alias, facción y rol.
+- **API de ranking por el túnel:** `http://127.0.0.1:3000/api/ranking` (o el puerto local elegido, como `3001`).
+- **MariaDB:** `kernel_user` y su contraseña son credenciales internas de la aplicación, configuradas en `.env`; no son credenciales SSH ni de inicio de sesión del juego.
 
 ---
 
@@ -237,6 +252,8 @@ La base de datos **`kernel_quest`** en MariaDB utiliza 4 tablas:
   ```
   Usa la misma contraseña en `DB_PASS` y reinicia `node server.js`.
 - **El navegador no carga `http://localhost:3000`:** Confirma que `node server.js` esté activo en Debian y que el reenvío de puertos en VirtualBox (`3000 -> 3000`) esté habilitado.
+- **El túnel SSH no conecta:** Comprueba que VirtualBox reenvíe el puerto anfitrión `2222` al puerto `22` de Debian, que el usuario SSH sea correcto y que el servicio SSH esté activo. No desactives la verificación de la clave del servidor; verifica la huella del host antes de aceptarla.
+- **La selección de personajes no carga o `/shared/` responde 404:** La VM puede estar sirviendo una copia anterior del proyecto. Sincroniza `server.js`, `public/client.js`, `public/index.html` y `shared/` en Debian, reinicia Node y confirma que `/shared/constants.js` y `/shared/physics.js` respondan correctamente.
 - **No se carga el banco de preguntas:** Comprueba el conteo en MariaDB con:
   ```bash
   mariadb -u kernel_user -p kernel_quest -e "SELECT COUNT(*) FROM preguntas;"
@@ -245,6 +262,31 @@ La base de datos **`kernel_quest`** en MariaDB utiliza 4 tablas:
 - **Puerto 3000 ocupado:** Cambia `PORT` en `.env` y reinicia el servidor.
 
 ---
+
+## 🏷️ Historial de versiones
+
+Estos hitos resumen la evolución funcional documentada del proyecto; no representan necesariamente fechas de publicación ni versiones desplegadas en Debian.
+
+### v1.0 — Base jugable
+- Servidor web y comunicación multijugador en tiempo real.
+- Selección de alias, facción y rol; cinco ramas con 20 roles y una clase oculta.
+- Mundo dividido en zonas y reglas iniciales de movimiento y PvP.
+
+### v1.1 — Combate y progresión
+- Duelos por turnos con preguntas de Sistemas Operativos, habilidades, temporizadores y contraataques.
+- Puntos, victorias/derrotas, ranking, chat y persistencia de resultados.
+- Tienda de pasivas y curación en la zona segura, respaldadas por MariaDB.
+
+### v1.2 — Exploración guiada
+- Ampliación del mundo, cámara adaptable y minimapa.
+- NPC y estaciones con diálogos de orientación sobre el mundo, Linux y las reglas de combate.
+- Objetivos de bienvenida para explorar zonas e interactuar con la tienda y el ranking.
+
+### v1.3 — Simulación compartida (actual)
+- Constantes y reglas de movimiento, límites, zonas y colisiones compartidas entre servidor y cliente en `shared/`.
+- Renderizado pixel-art sin suavizado, orden de dibujo por eje Y e interpolación de jugadores remotos.
+- Bloqueo de controles de juego cuando el foco está en campos de texto y respaldo para conservar la selección si no se cargan los módulos compartidos.
+- La versión del repositorio debe sincronizarse con Debian para que estos cambios estén disponibles en el servidor desplegado.
 
 ## 👥 Autores
 - **Franco Antony Casimiro Coronado** — Desarrollo, integración de base de datos y despliegue en Debian ([@frankocasimiro10-hue](https://github.com/frankocasimiro10-hue))
