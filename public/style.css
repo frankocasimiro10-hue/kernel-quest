@@ -1,4 +1,5 @@
 * { box-sizing: border-box; user-select: none; }
+html { -webkit-text-size-adjust: 100%; }
 
 input,
 textarea,
@@ -12,6 +13,8 @@ select,
 body {
     margin: 0;
     min-height: 100vh;
+    min-height: 100svh;
+    min-height: 100dvh;
     background: #090c14;
     color: #f8f9fa;
     font-family: 'VT323', monospace;
@@ -213,6 +216,36 @@ body {
     gap: 8px;
     border-bottom: 2px solid #2d3e64;
     padding-bottom: 8px;
+}
+
+.guia-header-acciones {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.btn-toggle-guia {
+    min-height: 36px;
+    padding: 5px 7px;
+    border: 1px solid #66fcf1;
+    border-radius: 4px;
+    background: #1d3557;
+    color: #fff;
+    font-family: 'Press Start 2P', monospace;
+    font-size: 7px;
+    cursor: pointer;
+}
+
+.btn-toggle-guia:hover { background: #2b4c7e; }
+
+.mundo-side-panel.guia-minimizada {
+    gap: 0;
+    padding: 7px 8px;
+}
+
+.guia-minimizada .side-panel-header {
+    border-bottom: 0;
+    padding-bottom: 0;
 }
 
 .side-panel-header h3 {
@@ -453,6 +486,14 @@ body {
     font-size: 16px;
     padding: 2px 6px;
 }
+.reacciones-bar .btn-chat-inline {
+    background: #1d3557;
+    color: #fff;
+    border-color: #a8dadc;
+    font-family: 'Press Start 2P', monospace;
+    font-size: 8px;
+    min-height: 36px;
+}
 .estado-espectador {
     color: #66fcf1;
     font-family: 'Press Start 2P', monospace;
@@ -538,9 +579,200 @@ body {
 }
 
 .anim-hit { animation: sacudir 0.35s ease; }
-.anim-cura { box-shadow: inset 0 0 28px rgba(0, 255, 136, 0.55); }
-.anim-buff { box-shadow: inset 0 0 28px rgba(255, 215, 0, 0.5); }
-.anim-debuff { box-shadow: inset 0 0 28px rgba(199, 125, 255, 0.5); }
+.anim-cura { animation: pulsoCuracion 0.8s ease; }
+.anim-buff { animation: pulsoBuff 0.8s ease; }
+.anim-debuff { animation: pulsoDebuff 0.8s ease; }
+.anim-magico { animation: pulsoMagico 0.8s ease; }
+.anim-fallo { animation: sacudir 0.35s ease; filter: grayscale(1); }
+.anim-purga { animation: pulsoPurga 0.8s ease; }
+
+.vfx-animaciones {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    z-index: 8;
+    pointer-events: none;
+}
+
+.vfx-visual {
+    position: absolute;
+    top: 56%;
+    left: 50%;
+    display: block;
+    font-size: clamp(36px, 8vw, 76px);
+    line-height: 1;
+    opacity: 0;
+    filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.9));
+    will-change: transform, opacity, filter;
+}
+
+.vfx-corte { animation: vfxCorte 0.72s ease-out both; }
+.vfx-magia { animation: vfxMagia 0.9s ease-out both; }
+.vfx-perforacion { animation: vfxPerforacion 0.7s ease-in both; }
+.vfx-robo-vida { animation: vfxRoboVida 0.95s ease-out both; }
+.vfx-buff-ataque { animation: vfxBuffAtaque 0.85s ease-out both; }
+.vfx-escudo { animation: vfxEscudo 0.9s ease-out both; }
+.vfx-curacion { animation: vfxCuracion 1s ease-out both; }
+.vfx-curacion-escudo { animation: vfxCuracionEscudo 1s ease-out both; }
+.vfx-curacion-buff { animation: vfxCuracionBuff 1s ease-out both; }
+.vfx-debuff-ataque { animation: vfxDebuff 0.85s ease-in both; }
+.vfx-debuff-defensa { animation: vfxDebuffDefensa 0.85s ease-in both; }
+.vfx-vulnerabilidad { animation: vfxVulnerabilidad 0.9s ease-out both; }
+.vfx-veneno { animation: vfxVeneno 1s ease-out both; }
+.vfx-purga { animation: vfxPurga 0.9s ease-out both; }
+.vfx-contraataque { animation: vfxContraataque 0.75s ease-out both; }
+.vfx-carga { animation: vfxCarga 0.85s ease-out both; }
+.vfx-fallo { animation: vfxFallo 0.8s ease-out both; }
+.vfx-pasiva { animation: vfxPasiva 0.95s ease-out both; }
+
+.panel-pj.vfx-panel-golpe { animation: pulsoPanelGolpe 0.55s ease-out; }
+.panel-pj.vfx-panel-curacion { animation: pulsoPanelCuracion 0.9s ease-out; }
+.panel-pj.vfx-panel-buff { animation: pulsoPanelBuff 0.8s ease-out; }
+.panel-pj.vfx-panel-escudo { animation: pulsoPanelEscudo 0.9s ease-out; }
+.panel-pj.vfx-panel-debuff { animation: pulsoPanelDebuff 0.85s ease-out; }
+.panel-pj.vfx-panel-veneno { animation: pulsoPanelVeneno 0.9s ease-out; }
+.panel-pj.vfx-panel-purga { animation: pulsoPanelPurga 0.9s ease-out; }
+.panel-pj.vfx-panel-fallo { animation: pulsoPanelFallo 0.55s ease-out; }
+
+@keyframes pulsoCuracion {
+    30% { box-shadow: inset 0 0 36px rgba(0, 255, 136, 0.65); }
+}
+@keyframes pulsoBuff {
+    35% { box-shadow: inset 0 0 34px rgba(255, 215, 0, 0.65); }
+}
+@keyframes pulsoDebuff {
+    30% { box-shadow: inset 0 0 42px rgba(199, 125, 255, 0.7); }
+}
+@keyframes pulsoMagico {
+    35% { box-shadow: inset 0 0 40px rgba(76, 201, 240, 0.75); }
+}
+@keyframes pulsoPurga {
+    35% { box-shadow: inset 0 0 40px rgba(255, 255, 255, 0.7); }
+}
+@keyframes vfxCorte {
+    0% { opacity: 0; transform: translate(-150%, -20%) rotate(-55deg) scale(0.55); }
+    28% { opacity: 1; }
+    100% { opacity: 0; transform: translate(35%, -60%) rotate(35deg) scale(1.3); }
+}
+@keyframes vfxMagia {
+    0% { opacity: 0; transform: translate(-50%, -50%) scale(0.15) rotate(-80deg); }
+    35% { opacity: 1; filter: drop-shadow(0 0 18px #67e8f9); }
+    100% { opacity: 0; transform: translate(-50%, -50%) scale(1.7) rotate(100deg); }
+}
+@keyframes vfxPerforacion {
+    0% { opacity: 0; transform: translate(-50%, 80%) scaleY(0.2); }
+    30% { opacity: 1; }
+    100% { opacity: 0; transform: translate(-50%, -180%) scaleY(1.4); }
+}
+@keyframes vfxRoboVida {
+    0% { opacity: 0; transform: translate(-50%, 70%) scale(0.3); }
+    35% { opacity: 1; }
+    100% { opacity: 0; transform: translate(-50%, -120%) scale(1.45); }
+}
+@keyframes vfxBuffAtaque {
+    0% { opacity: 0; transform: translate(-50%, 60%) scale(0.3); }
+    35% { opacity: 1; filter: drop-shadow(0 0 18px #ffd700); }
+    100% { opacity: 0; transform: translate(-50%, -90%) scale(1.35); }
+}
+@keyframes vfxEscudo {
+    0% { opacity: 0; transform: translate(-50%, -50%) scale(0.2); }
+    35% { opacity: 1; filter: drop-shadow(0 0 18px #66fcf1); }
+    100% { opacity: 0; transform: translate(-50%, -50%) scale(1.7); }
+}
+@keyframes vfxCuracion {
+    0% { opacity: 0; transform: translate(-50%, 60%) scale(0.5); }
+    35% { opacity: 1; filter: drop-shadow(0 0 16px #00ff88); }
+    100% { opacity: 0; transform: translate(-50%, -110%) scale(1.25); }
+}
+@keyframes vfxCuracionEscudo {
+    0% { opacity: 0; transform: translate(-50%, 50%) scale(0.3) rotate(-25deg); }
+    35% { opacity: 1; filter: drop-shadow(0 0 18px #66fcf1); }
+    100% { opacity: 0; transform: translate(-50%, -100%) scale(1.3) rotate(25deg); }
+}
+@keyframes vfxCuracionBuff {
+    0% { opacity: 0; transform: translate(-50%, 50%) scale(0.4); }
+    35% { opacity: 1; filter: drop-shadow(0 0 18px #ffd700); }
+    100% { opacity: 0; transform: translate(-50%, -110%) scale(1.45); }
+}
+@keyframes vfxDebuff {
+    0% { opacity: 0; transform: translate(-50%, -180%) rotate(-60deg) scale(0.5); }
+    35% { opacity: 1; }
+    100% { opacity: 0; transform: translate(-50%, 60%) rotate(25deg) scale(1.3); }
+}
+@keyframes vfxDebuffDefensa {
+    0% { opacity: 0; transform: translate(-50%, -50%) scale(1.8); }
+    30% { opacity: 1; filter: drop-shadow(0 0 16px #a855f7); }
+    100% { opacity: 0; transform: translate(-50%, -50%) scale(0.45) rotate(80deg); }
+}
+@keyframes vfxVulnerabilidad {
+    0% { opacity: 0; transform: translate(-50%, -50%) scale(2.2); }
+    35% { opacity: 1; filter: drop-shadow(0 0 16px #ff4d6d); }
+    100% { opacity: 0; transform: translate(-50%, -50%) scale(0.65); }
+}
+@keyframes vfxVeneno {
+    0% { opacity: 0; transform: translate(-50%, 65%) scale(0.45); }
+    35% { opacity: 1; filter: drop-shadow(0 0 16px #4ade80); }
+    100% { opacity: 0; transform: translate(-50%, -95%) scale(1.4) rotate(18deg); }
+}
+@keyframes vfxPurga {
+    0% { opacity: 0; transform: translate(-150%, -50%) rotate(-20deg) scale(0.8); }
+    35% { opacity: 1; filter: drop-shadow(0 0 18px #fff); }
+    100% { opacity: 0; transform: translate(50%, -50%) rotate(20deg) scale(1.35); }
+}
+@keyframes vfxContraataque {
+    0% { opacity: 0; transform: translate(-50%, -50%) scale(0.25) rotate(-45deg); }
+    30% { opacity: 1; filter: drop-shadow(0 0 20px #ff8a00); }
+    100% { opacity: 0; transform: translate(-50%, -50%) scale(1.55) rotate(35deg); }
+}
+@keyframes vfxCarga {
+    0% { opacity: 0; transform: translate(-50%, 55%) scale(0.4); }
+    35% { opacity: 1; filter: drop-shadow(0 0 20px #ff8a00); }
+    100% { opacity: 0; transform: translate(-50%, -70%) scale(1.4); }
+}
+@keyframes vfxFallo {
+    0% { opacity: 0; transform: translate(-50%, -50%) scale(1.5); }
+    35% { opacity: 1; }
+    100% { opacity: 0; transform: translate(-50%, -50%) scale(0.75) rotate(-15deg); }
+}
+@keyframes vfxPasiva {
+    0% { opacity: 0; transform: translate(-50%, 50%) scale(0.2) rotate(-80deg); }
+    35% { opacity: 1; filter: drop-shadow(0 0 20px #ffd700); }
+    100% { opacity: 0; transform: translate(-50%, -80%) scale(1.45) rotate(80deg); }
+}
+@keyframes pulsoPanelGolpe {
+    20%, 60% { transform: translateX(-5px); box-shadow: 0 0 22px rgba(255, 77, 77, 0.8); }
+    40%, 80% { transform: translateX(5px); }
+}
+@keyframes pulsoPanelCuracion {
+    35% { box-shadow: inset 0 0 24px rgba(0, 255, 136, 0.65), 0 0 16px rgba(0, 255, 136, 0.45); }
+}
+@keyframes pulsoPanelBuff {
+    35% { box-shadow: inset 0 0 22px rgba(255, 215, 0, 0.6), 0 0 18px rgba(255, 215, 0, 0.5); }
+}
+@keyframes pulsoPanelEscudo {
+    35% { box-shadow: inset 0 0 20px rgba(102, 252, 241, 0.7), 0 0 20px rgba(102, 252, 241, 0.65); }
+}
+@keyframes pulsoPanelDebuff {
+    35% { box-shadow: inset 0 0 25px rgba(199, 125, 255, 0.7), 0 0 16px rgba(199, 125, 255, 0.5); }
+}
+@keyframes pulsoPanelVeneno {
+    35% { box-shadow: inset 0 0 25px rgba(74, 222, 128, 0.65), 0 0 16px rgba(74, 222, 128, 0.5); }
+}
+@keyframes pulsoPanelPurga {
+    35% { box-shadow: inset 0 0 25px rgba(255, 255, 255, 0.65), 0 0 18px rgba(255, 255, 255, 0.6); }
+}
+@keyframes pulsoPanelFallo {
+    20%, 60% { transform: translateX(-4px); filter: grayscale(1); }
+    40%, 80% { transform: translateX(4px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .vfx-visual,
+    .panel-pj[class*="vfx-panel-"],
+    #escenario-box[class*="anim-"] {
+        animation-duration: 0.01ms !important;
+    }
+}
 
 @keyframes sacudir {
     0%, 100% { transform: translateX(0); }
@@ -848,23 +1080,7 @@ body {
     background: rgba(127, 29, 29, 0.45);
 }
 
-/* ================= CHAT FLOTANTE ================= */
-.chat-launcher {
-    position: fixed;
-    right: 16px;
-    bottom: 16px;
-    z-index: 25;
-    background: #1d3557;
-    color: #ffd700;
-    border: 2px solid #ffd700;
-    border-radius: 6px;
-    padding: 9px 12px;
-    font-family: 'Press Start 2P', monospace;
-    font-size: 9px;
-    cursor: pointer;
-    box-shadow: 0 4px 0 #050811;
-}
-
+/* ================= CHAT ================= */
 .chat-panel {
     position: fixed;
     right: 16px;
@@ -974,33 +1190,83 @@ body {
 }
 
 @media (max-width: 900px) {
-    .selector-y-lore, .combate-top-grid, .mundo-main-layout { grid-template-columns: 1fr; }
-    .grid-roles, .grid-submenu, .grid-opciones { grid-template-columns: 1fr; }
+    .selector-y-lore, .mundo-main-layout { grid-template-columns: minmax(0, 1fr); }
+    .grid-roles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid-submenu, .grid-opciones { grid-template-columns: 1fr; }
     body {
         align-items: flex-start;
-        padding: 6px;
+        padding: max(6px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-right))
+            max(6px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
+        overflow-x: hidden;
     }
+    .dq-screen, .pantalla, .dq-box { min-width: 0; }
+    .dq-screen.mundo-expandido { max-width: none; }
     .dq-box { padding: 8px; }
+    .login-top-bar { align-items: stretch; padding: 8px; gap: 8px; }
+    .campo-inline { flex-wrap: wrap; }
+    #input-nombre { width: min(100%, 220px); min-height: 44px; }
+    .btn-entrar-top { min-height: 44px; }
+    .tab-rama { min-height: 44px; }
+    .btn-rol { min-height: 100px; }
     .hud-top {
         flex-wrap: wrap;
         justify-content: center;
         gap: 8px 12px;
         font-size: 8px;
+        padding: 8px;
     }
     .hud-bottom {
         flex-direction: column;
         align-items: stretch;
         gap: 8px;
+        padding: 8px;
     }
     .hud-acciones { justify-content: center; }
+    .hud-acciones button { min-height: 44px; }
     .controles-moviles { display: grid; }
-    #mapa-canvas { height: 56vw; min-height: 240px; max-height: 56vh; }
+    #mapa-canvas {
+        height: 56vw;
+        min-height: 240px;
+        max-height: 56vh;
+        max-height: 56dvh;
+    }
     .instrucciones-movimiento { display: none; }
+    .combate-top-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-areas:
+            "jugador-uno jugador-dos"
+            "arena arena";
+        gap: 6px;
+    }
+    #box-j1 { grid-area: jugador-uno; }
+    #box-j2 { grid-area: jugador-dos; }
+    #escenario-box { grid-area: arena; }
+    .panel-pj { padding: 7px; gap: 5px; }
+    .pj-header { font-size: 8px; flex-wrap: wrap; }
+    .pj-stats { font-size: 15px; }
+    .escenario-arena { min-height: 240px; }
+    .reacciones-bar button { min-width: 40px; min-height: 40px; }
+    .btn-retirarse, .btn-salir-espectador { min-height: 40px; }
+    .grid-opciones { grid-template-columns: 1fr; }
+    .btn-opcion { min-height: 44px; }
+    .modal-backdrop { padding: max(8px, env(safe-area-inset-top)) 8px max(8px, env(safe-area-inset-bottom)); }
+    .modal-box { max-height: 88vh; max-height: 88dvh; }
+    .chat-panel {
+        right: max(8px, env(safe-area-inset-right));
+        bottom: calc(60px + env(safe-area-inset-bottom));
+        width: min(380px, calc(100vw - 16px));
+        max-height: calc(100vh - 84px);
+        max-height: calc(100dvh - 84px);
+        overflow-y: auto;
+    }
+    .chat-mensajes { height: min(180px, 26dvh); min-height: 90px; }
+    .chat-form input { min-height: 44px; font-size: 16px; }
+    .chat-form button, .chat-emojis button { min-height: 40px; }
 }
 
 @media (max-width: 480px) {
-    .hud-acciones { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .hud-acciones button { min-height: 42px; padding: 6px 4px; font-size: 8px; }
+    .hud-acciones { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+    .hud-acciones button { min-height: 44px; padding: 6px 4px; font-size: 8px; line-height: 1.35; }
     .controles-moviles {
         grid-template-columns: repeat(3, 48px);
         grid-template-rows: repeat(2, 48px);
@@ -1008,4 +1274,62 @@ body {
         bottom: 8px;
         left: 8px;
     }
+    .login-header h1 { font-size: clamp(16px, 5vw, 22px); line-height: 1.5; }
+    .subtitulo { font-size: 16px; }
+    .login-top-bar { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 7px; }
+    .campo-inline { display: grid; grid-template-columns: 58px minmax(0, 1fr); gap: 6px; }
+    .campo-inline label { font-size: 8px; }
+    #input-nombre { width: 100%; min-width: 0; min-height: 42px; }
+    .facciones-row { width: 100%; min-width: 0; }
+    .btn-fac { flex: 1; min-height: 44px; padding: 6px 4px; font-size: 8px; }
+    .ramas-tabs {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+        scroll-snap-type: x mandatory;
+        scrollbar-width: thin;
+        scrollbar-color: #475569 #111827;
+        padding-bottom: 4px;
+        touch-action: pan-x;
+    }
+    .tab-rama { flex: 0 0 142px; min-width: 142px; scroll-snap-align: start; }
+    .grid-roles { gap: 6px; }
+    .btn-rol { min-height: 108px; padding: 6px; }
+    .btn-rol strong { font-size: 8px; overflow-wrap: anywhere; }
+    .btn-rol small { font-size: 14px; }
+    .rol-sprite { width: 40px; height: 50px; }
+    .side-panel-leyenda { font-size: 15px; }
+    .combate-top-grid { gap: 5px; }
+    .escenario-header { align-items: flex-start; }
+    .escenario-badge { font-size: 8px; }
+    .timer-pill { gap: 5px; padding: 4px 6px; font-size: 14px; }
+    .log-box { font-size: 19px; }
+    .pasiva-btns { flex-direction: column; }
+    .pasiva-btns button { min-height: 44px; }
+    .chat-panel { left: 8px; right: 8px; width: auto; }
+    .modal-box { padding: 8px; }
+    .modal-header h3 { font-size: 9px; line-height: 1.5; }
+    .pasiva-tienda { align-items: flex-start; flex-direction: column; }
+    .pasiva-accion, .pasiva-accion button { width: 100%; min-height: 42px; }
+    .ranking-item { grid-template-columns: auto minmax(0, 1fr); }
+    .ranking-puntos { grid-column: 2; justify-self: start; }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+    body { padding-top: 4px; padding-bottom: 4px; }
+    .hud-top, .hud-bottom { gap: 5px; padding: 5px 8px; }
+    .hud-top { font-size: 7px; }
+    #mapa-canvas { min-height: 180px; max-height: 56vh; max-height: 56dvh; }
+    .controles-moviles {
+        grid-template-columns: repeat(3, 40px);
+        grid-template-rows: repeat(2, 40px);
+        gap: 3px;
+        bottom: 5px;
+        left: 5px;
+    }
+    .control-direccion { font-size: 20px; }
+    .combate-top-grid { grid-template-areas: "jugador-uno arena jugador-dos"; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr); }
+    .escenario-arena { min-height: 190px; }
+    .chat-panel { max-height: calc(100vh - 70px); max-height: calc(100dvh - 70px); }
+    .chat-mensajes { height: 90px; }
 }

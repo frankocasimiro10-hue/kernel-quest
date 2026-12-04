@@ -707,7 +707,13 @@ function procesarContraataqueSala(sala, idx, porTiempo = false) {
     const esCorrecta = (!porTiempo && idx === sala.preguntaActual.correcta);
 
     let log = '';
-    let efecto = { tipo: 'fallo', objetivoId: defensor.id, texto: '❌ CONTRA FALLIDO' };
+    let efecto = {
+        tipo: 'fallo',
+        animacion: 'fallo',
+        actorId: defensor.id,
+        objetivoId: defensor.id,
+        texto: '❌ CONTRA FALLIDO'
+    };
 
     if (esCorrecta) {
         const tipo = ROLES[defensor.rol].tipoBasico;
@@ -718,7 +724,13 @@ function procesarContraataqueSala(sala, idx, porTiempo = false) {
         const etiqueta = sala.contraataqueInfo.completo ? 'CONTRAATAQUE TOTAL (100%)' : 'CONTRAATAQUE PARCIAL';
         log = `⚡ ¡${defensor.nombre} ejecuta ${etiqueta} e inflige ${dano} de daño!`;
         log += verificarDespertar(atacanteOriginal);
-        efecto = { tipo: 'ataque', objetivoId: atacanteOriginal.id, texto: `⚡ -${dano} HP` };
+        efecto = {
+            tipo: 'ataque',
+            animacion: 'contraataque',
+            actorId: defensor.id,
+            objetivoId: atacanteOriginal.id,
+            texto: `⚡ -${dano} HP`
+        };
     } else {
         log = `❌ ${defensor.nombre} falló el contraataque.`;
     }
@@ -751,13 +763,25 @@ function procesarRespuestaSala(sala, idx, porTiempo = false) {
             else if (rId !== 'clerigo_purificador' && rId !== 'maestro_evasion') activo.stats.atkFis += 5;
 
             sala.estado = 'eligiendo';
-            io.to(sala.salaId).emit('efectoVisual', { tipo: 'buff', texto: `★ ${ROLES[rId].pasiva.nombre}` });
+            io.to(sala.salaId).emit('efectoVisual', {
+                tipo: 'buff',
+                animacion: 'pasiva',
+                actorId: activo.id,
+                objetivoId: activo.id,
+                texto: `★ ${ROLES[rId].pasiva.nombre}`
+            });
             emitirEstadoSala(sala, `🌟 ¡CORRECTO! ${activo.nombre} obtiene [${ROLES[rId].pasiva.nombre}]. Elige tu acción.`);
         } else {
             activo.debuffRolTurnos = 2;
             sala.estado = 'eligiendo';
             const motivo = porTiempo ? '⏰ ¡TIEMPO!' : '💀 ¡FALLÓ!';
-            io.to(sala.salaId).emit('efectoVisual', { tipo: 'debuff', texto: `☣️ ${ROLES[activo.rol].debuffFallo.nombre}` });
+            io.to(sala.salaId).emit('efectoVisual', {
+                tipo: 'debuff',
+                animacion: 'debuff-ataque',
+                actorId: activo.id,
+                objetivoId: activo.id,
+                texto: `☣️ ${ROLES[activo.rol].debuffFallo.nombre}`
+            });
             emitirEstadoSala(sala, `${motivo} ${activo.nombre} sufre [${ROLES[activo.rol].debuffFallo.nombre}] (2T). Elige tu acción.`);
         }
         return;
@@ -783,7 +807,13 @@ function procesarRespuestaSala(sala, idx, porTiempo = false) {
                 log: `❌ ${activo.nombre} falló ${hab.nombre}. ${oponente.nombre} (+${carga}%) ¡ACTIVA ${tituloContra}!`,
                 explicacion: null,
                 jugadores: sala.jugadores.map(mapearJugadorCombate),
-                efecto: { tipo: 'buff', texto: esCompleto ? '🔥 CONTRA 100%' : '⚡ CONTRAATAQUE' }
+                efecto: {
+                    tipo: 'buff',
+                    animacion: 'contraataque-cargado',
+                    actorId: oponente.id,
+                    objetivoId: oponente.id,
+                    texto: esCompleto ? '🔥 CONTRA 100%' : '⚡ CONTRAATAQUE'
+                }
             });
 
             io.to(oponente.id).emit('mostrarPregunta', {
@@ -803,20 +833,40 @@ function procesarRespuestaSala(sala, idx, porTiempo = false) {
             sala,
             `${motivo} ${activo.nombre} falló ${hab.nombre}. ${oponente.nombre} +${carga}% contraataque (${oponente.contraataque}%).`,
             sala.preguntaActual.explicacion,
-            { tipo: 'fallo', texto: '❌ FALLO' }
+            {
+                tipo: 'fallo',
+                animacion: 'fallo',
+                actorId: activo.id,
+                objetivoId: activo.id,
+                texto: '❌ FALLO'
+            }
         );
         return;
     }
 
     let log = '';
-    let efecto = { tipo: 'buff', texto: '✨ ÉXITO' };
+    let efecto = {
+        tipo: 'buff',
+        animacion: 'pasiva',
+        actorId: activo.id,
+        objetivoId: activo.id,
+        texto: '✨ ÉXITO'
+    };
 
     if (hab.tipo === 'ataque' || hab.tipo === 'perforar') {
         const dano = calcularDano(activo, oponente, hab.dañoTipo, hab.mult, hab.tipo === 'perforar');
         oponente.hp = Math.max(0, oponente.hp - dano);
         log = `💥 ¡${activo.nombre} usa ${hab.nombre}${hab.tipo === 'perforar' ? ' (PERFORA)' : ''} e inflige ${dano} de daño!`;
         log += verificarDespertar(oponente);
-        efecto = { tipo: 'ataque', texto: `-${dano} HP` };
+        efecto = {
+            tipo: 'ataque',
+            animacion: hab.tipo === 'perforar'
+                ? 'perforacion'
+                : (hab.dañoTipo === 'magico' ? 'ataque-magico' : 'ataque-fisico'),
+            actorId: activo.id,
+            objetivoId: oponente.id,
+            texto: `-${dano} HP`
+        };
     } else if (hab.tipo === 'robo_vida') {
         const dano = calcularDano(activo, oponente, hab.dañoTipo, hab.mult);
         oponente.hp = Math.max(0, oponente.hp - dano);
@@ -824,55 +874,61 @@ function procesarRespuestaSala(sala, idx, porTiempo = false) {
         activo.hp += curado;
         log = `🩸 ¡${activo.nombre} usa ${hab.nombre}: ${dano} daño y absorbe +${curado} HP!`;
         log += verificarDespertar(oponente);
-        efecto = { tipo: 'ataque', texto: `-${dano} / +${curado}` };
+        efecto = {
+            tipo: 'ataque',
+            animacion: 'robo-vida',
+            actorId: activo.id,
+            objetivoId: oponente.id,
+            texto: `-${dano} / +${curado}`
+        };
     } else if (hab.tipo === 'buff_atk') {
         activo.buffAtk = true;
         log = `⚡ ¡${activo.nombre} activa ${hab.nombre}! (+40% daño próx. golpe).`;
-        efecto = { tipo: 'buff', texto: '⚡ ATK +40%' };
+        efecto = { tipo: 'buff', animacion: 'buff-ataque', actorId: activo.id, objetivoId: activo.id, texto: '⚡ ATK +40%' };
     } else if (hab.tipo === 'buff_def') {
         activo.buffDefTurnos = 2;
         log = `🛡️ ¡${activo.nombre} levanta ${hab.nombre}! (-40% daño recibido, 2T).`;
-        efecto = { tipo: 'buff', texto: '🛡️ DEF +40%' };
+        efecto = { tipo: 'buff', animacion: 'buff-defensa', actorId: activo.id, objetivoId: activo.id, texto: '🛡️ DEF +40%' };
     } else if (hab.tipo === 'cura') {
         const curado = Math.min(activo.hpMax - activo.hp, hab.cura);
         activo.hp += curado;
         log = `💚 ¡${activo.nombre} usa ${hab.nombre} y recupera ${curado} HP!`;
-        efecto = { tipo: 'cura', texto: `+${curado} HP` };
+        efecto = { tipo: 'cura', animacion: 'curacion', actorId: activo.id, objetivoId: activo.id, texto: `+${curado} HP` };
     } else if (hab.tipo === 'cura_def') {
         const curado = Math.min(activo.hpMax - activo.hp, hab.cura);
         activo.hp += curado;
         activo.buffDefTurnos = 2;
         log = `🛡️ ¡${activo.nombre} usa ${hab.nombre}: +${curado} HP y Escudo (-40% daño)!`;
-        efecto = { tipo: 'cura', texto: `+${curado} HP 🛡️` };
+        efecto = { tipo: 'cura', animacion: 'curacion-defensa', actorId: activo.id, objetivoId: activo.id, texto: `+${curado} HP 🛡️` };
     } else if (hab.tipo === 'cura_buff') {
         const curado = Math.min(activo.hpMax - activo.hp, hab.cura);
         activo.hp += curado;
         activo.buffAtk = true;
         log = `✨ ¡${activo.nombre} usa ${hab.nombre}: +${curado} HP y +40% próx. ataque!`;
-        efecto = { tipo: 'cura', texto: `+${curado} HP ⚡` };
+        efecto = { tipo: 'cura', animacion: 'curacion-ataque', actorId: activo.id, objetivoId: activo.id, texto: `+${curado} HP ⚡` };
     } else if (hab.tipo === 'debuff_atk') {
         oponente.debuffAtkTurnos = 2;
         log = `🌀 ¡${activo.nombre} aplica ${hab.nombre}! Ataque rival -35% (2T).`;
-        efecto = { tipo: 'debuff', texto: '🌀 ATK -35%' };
+        efecto = { tipo: 'debuff', animacion: 'debuff-ataque', actorId: activo.id, objetivoId: oponente.id, texto: '🌀 ATK -35%' };
     } else if (hab.tipo === 'debuff_def') {
         oponente.debuffDefTurnos = 2;
         log = `🔻 ¡${activo.nombre} aplica ${hab.nombre}! Defensas rivales -40% (2T).`;
-        efecto = { tipo: 'debuff', texto: '🔻 DEF -40%' };
+        efecto = { tipo: 'debuff', animacion: 'debuff-defensa', actorId: activo.id, objetivoId: oponente.id, texto: '🔻 DEF -40%' };
     } else if (hab.tipo === 'debuff_vuln') {
         oponente.debuffVulnTurnos = 2;
         log = `🎯 ¡${activo.nombre} aplica ${hab.nombre}! Rival vulnerable (+25% daño, 2T).`;
-        efecto = { tipo: 'debuff', texto: '🎯 VULNERABLE' };
+        efecto = { tipo: 'debuff', animacion: 'vulnerabilidad', actorId: activo.id, objetivoId: oponente.id, texto: '🎯 VULNERABLE' };
     } else if (hab.tipo === 'veneno') {
         oponente.venenoTurnos = 3;
         log = `☠️ ¡${activo.nombre} aplica ${hab.nombre}! Rival pierde 9 HP por 3 turnos.`;
-        efecto = { tipo: 'debuff', texto: '☠️ VENENO (3T)' };
+        efecto = { tipo: 'debuff', animacion: 'veneno', actorId: activo.id, objetivoId: oponente.id, texto: '☠️ VENENO (3T)' };
     } else if (hab.tipo === 'purgar') {
         oponente.buffAtk = false;
         oponente.buffDefTurnos = 0;
         oponente.sobrevoltaje = false;
         oponente.escudoCuantico = false;
         log = `✨ ¡${activo.nombre} usa ${hab.nombre} y PURGA los buffs activos de ${oponente.nombre}!`;
-        efecto = { tipo: 'buff', texto: '✨ BUFFS PURGADOS' };
+        efecto = { tipo: 'buff', animacion: 'purga', actorId: activo.id, objetivoId: oponente.id, texto: '✨ BUFFS PURGADOS' };
     }
 
     log += aplicarEfectoAleatorio(activo, oponente);
@@ -1341,7 +1397,13 @@ io.on('connection', (socket) => {
             oponente.hp = Math.max(0, oponente.hp - dano);
             let log = `⚔️ ${activo.nombre} usa ${hab.nombre} (${hab.dañoTipo}) e inflige ${dano} de daño.`;
             log += verificarDespertar(oponente);
-            finalizarTurnoSala(sala, log, null, { tipo: 'ataque', texto: `-${dano} HP` });
+            finalizarTurnoSala(sala, log, null, {
+                tipo: 'ataque',
+                animacion: hab.dañoTipo === 'magico' ? 'ataque-magico' : 'ataque-fisico',
+                actorId: activo.id,
+                objetivoId: oponente.id,
+                texto: `-${dano} HP`
+            });
             return;
         }
 

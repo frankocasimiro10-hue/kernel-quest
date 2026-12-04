@@ -109,6 +109,7 @@ let ramaActual = 'marcial';
 let rolSeleccionado = 'cuerpo_vajra';
 let faccionSeleccionada = 'ALIANZA';
 let miMenu = null;
+let idsCombatientes = [];
 let jugadoresEnMapa = [];
 let objetivoCercano = null;
 let npcCercano = null;
@@ -189,11 +190,31 @@ function renderizarObjetivos() {
     });
     const prog = document.getElementById('objetivos-progreso');
     if (prog) prog.textContent = `${objetivosCompletados.size}/${OBJETIVOS_INICIO.length}`;
+
+    const panel = document.getElementById('panel-guia-zonas');
+    const contenido = document.getElementById('contenido-guia-zonas');
+    const boton = document.getElementById('btn-toggle-guia');
+    const completada = objetivosCompletados.size === OBJETIVOS_INICIO.length;
+    panel.classList.toggle('guia-completada', completada);
+    if (!completada) panel.classList.remove('guia-minimizada');
+    boton.classList.toggle('oculto', !completada);
+    contenido.hidden = panel.classList.contains('guia-minimizada');
+    boton.textContent = contenido.hidden ? 'VER GUÍA' : 'MINIMIZAR';
+    boton.setAttribute('aria-expanded', String(!contenido.hidden));
 }
 
 function completarObjetivo(id) {
     if (objetivosCompletados.has(id)) return;
+    const completaAlFinalizar = objetivosCompletados.size + 1 === OBJETIVOS_INICIO.length;
     objetivosCompletados.add(id);
+    if (completaAlFinalizar) document.getElementById('panel-guia-zonas').classList.add('guia-minimizada');
+    renderizarObjetivos();
+}
+
+function alternarGuiaZonas() {
+    const panel = document.getElementById('panel-guia-zonas');
+    if (!panel.classList.contains('guia-completada')) return;
+    panel.classList.toggle('guia-minimizada');
     renderizarObjetivos();
 }
 
@@ -227,7 +248,6 @@ function mostrarPantalla(nombre) {
         Object.keys(teclas).forEach(k => { teclas[k] = false; });
     }
     document.querySelector('.dq-screen').classList.toggle('mundo-expandido', enMapaActivo);
-    document.getElementById('chat-launcher').classList.toggle('oculto', nombre === 'login');
     if (enMapaActivo) ajustarCanvasMapa();
 }
 
@@ -329,8 +349,9 @@ function ajustarCanvasMapa() {
     const wrap = canvas.parentElement;
     const ancho = wrap ? Math.max(240, wrap.clientWidth) : 960;
     const pantallaCompacta = window.matchMedia('(max-width: 900px)').matches;
-    const altoMinimo = pantallaCompacta ? 240 : 360;
-    const altoMaximo = pantallaCompacta ? Math.max(altoMinimo, Math.round(window.innerHeight * 0.56)) : WORLD.height;
+    const altoViewport = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+    const altoMinimo = pantallaCompacta ? (altoViewport < 500 ? 180 : 240) : 360;
+    const altoMaximo = pantallaCompacta ? Math.max(altoMinimo, Math.round(altoViewport * 0.56)) : WORLD.height;
     const alto = wrap ? Math.max(altoMinimo, Math.min(WORLD.height, Math.round(ancho * 0.56), altoMaximo)) : 540;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
@@ -343,6 +364,9 @@ function ajustarCanvasMapa() {
 }
 
 window.addEventListener('resize', ajustarCanvasMapa);
+if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', ajustarCanvasMapa);
+}
 ajustarCanvasMapa();
 
 const teclas = {};
@@ -1261,6 +1285,7 @@ const escenarioBox = document.getElementById('escenario-box');
 const escenarioNombre = document.getElementById('escenario-nombre');
 const textoFlotante = document.getElementById('texto-flotante');
 const globoReaccion = document.getElementById('globo-reaccion');
+const vfxAnimaciones = document.getElementById('vfx-animaciones');
 const menuComandos = document.getElementById('menu-comandos');
 const submenuComandos = document.getElementById('submenu-comandos');
 const tituloSubmenu = document.getElementById('titulo-submenu');
@@ -1316,16 +1341,79 @@ function reproducirEfecto(efecto) {
     textoFlotante.textContent = efecto.texto;
     textoFlotante.classList.add(`flotante-${efecto.tipo}`);
 
-    const claseAnim = efecto.tipo === 'ataque' ? 'anim-hit' :
-                      efecto.tipo === 'cura' ? 'anim-cura' :
-                      efecto.tipo === 'buff' ? 'anim-buff' :
-                      efecto.tipo === 'debuff' ? 'anim-debuff' : '';
-    if (claseAnim) {
-        escenarioBox.classList.remove('anim-hit', 'anim-cura', 'anim-buff', 'anim-debuff');
-        void escenarioBox.offsetWidth;
-        escenarioBox.classList.add(claseAnim);
-        setTimeout(() => escenarioBox.classList.remove(claseAnim), 500);
+    const efectosVisuales = {
+        'ataque-fisico': { icono: '⚔️', visual: 'vfx-corte', panel: 'vfx-panel-golpe', arena: 'anim-hit' },
+        'ataque-magico': { icono: '✴️', visual: 'vfx-magia', panel: 'vfx-panel-golpe', arena: 'anim-magico' },
+        perforacion: { icono: '➤', visual: 'vfx-perforacion', panel: 'vfx-panel-golpe', arena: 'anim-hit' },
+        'robo-vida': {
+            icono: '🩸',
+            visual: 'vfx-robo-vida',
+            panel: 'vfx-panel-golpe',
+            actorPanel: 'vfx-panel-curacion',
+            arena: 'anim-debuff'
+        },
+        'buff-ataque': { icono: '⚡', visual: 'vfx-buff-ataque', panel: 'vfx-panel-buff', arena: 'anim-buff' },
+        'buff-defensa': { icono: '🛡️', visual: 'vfx-escudo', panel: 'vfx-panel-escudo', arena: 'anim-buff' },
+        curacion: { icono: '✚', visual: 'vfx-curacion', panel: 'vfx-panel-curacion', arena: 'anim-cura' },
+        'curacion-defensa': { icono: '💚', visual: 'vfx-curacion-escudo', panel: 'vfx-panel-curacion', arena: 'anim-cura' },
+        'curacion-ataque': { icono: '✨', visual: 'vfx-curacion-buff', panel: 'vfx-panel-buff', arena: 'anim-cura' },
+        'debuff-ataque': { icono: '🌀', visual: 'vfx-debuff-ataque', panel: 'vfx-panel-debuff', arena: 'anim-debuff' },
+        'debuff-defensa': { icono: '🔻', visual: 'vfx-debuff-defensa', panel: 'vfx-panel-debuff', arena: 'anim-debuff' },
+        vulnerabilidad: { icono: '🎯', visual: 'vfx-vulnerabilidad', panel: 'vfx-panel-debuff', arena: 'anim-debuff' },
+        veneno: { icono: '☠️', visual: 'vfx-veneno', panel: 'vfx-panel-veneno', arena: 'anim-debuff' },
+        purga: { icono: '🌟', visual: 'vfx-purga', panel: 'vfx-panel-purga', arena: 'anim-purga' },
+        contraataque: { icono: '⚡', visual: 'vfx-contraataque', panel: 'vfx-panel-golpe', arena: 'anim-hit' },
+        'contraataque-cargado': { icono: '⚡', visual: 'vfx-carga', panel: 'vfx-panel-buff', arena: 'anim-buff' },
+        fallo: { icono: '✖', visual: 'vfx-fallo', panel: 'vfx-panel-fallo', arena: 'anim-fallo' },
+        pasiva: { icono: '★', visual: 'vfx-pasiva', panel: 'vfx-panel-buff', arena: 'anim-buff' }
+    };
+    const animacionPorTipo = {
+        ataque: 'ataque-fisico',
+        cura: 'curacion',
+        buff: 'pasiva',
+        debuff: 'debuff-ataque',
+        fallo: 'fallo'
+    };
+    const visual = efectosVisuales[efecto.animacion]
+        || efectosVisuales[animacionPorTipo[efecto.tipo]]
+        || efectosVisuales.fallo;
+    const clasesArena = [
+        'anim-hit', 'anim-cura', 'anim-buff', 'anim-debuff', 'anim-magico', 'anim-fallo', 'anim-purga'
+    ];
+    escenarioBox.classList.remove(...clasesArena);
+    void escenarioBox.offsetWidth;
+    escenarioBox.classList.add(visual.arena);
+    setTimeout(() => escenarioBox.classList.remove(visual.arena), 900);
+
+    const indiceObjetivo = idsCombatientes.indexOf(efecto.objetivoId || efecto.actorId);
+    if (indiceObjetivo >= 0) {
+        const panel = document.getElementById(`box-j${indiceObjetivo + 1}`);
+        const clasesPanel = [
+            'vfx-panel-golpe', 'vfx-panel-curacion', 'vfx-panel-buff', 'vfx-panel-escudo',
+            'vfx-panel-debuff', 'vfx-panel-veneno', 'vfx-panel-purga', 'vfx-panel-fallo'
+        ];
+        panel.classList.remove(...clasesPanel);
+        void panel.offsetWidth;
+        panel.classList.add(visual.panel);
+        setTimeout(() => panel.classList.remove(visual.panel), 900);
     }
+    if (visual.actorPanel && efecto.actorId !== efecto.objetivoId) {
+        const indiceActor = idsCombatientes.indexOf(efecto.actorId);
+        if (indiceActor >= 0) {
+            const panelActor = document.getElementById(`box-j${indiceActor + 1}`);
+            panelActor.classList.remove(visual.actorPanel);
+            void panelActor.offsetWidth;
+            panelActor.classList.add(visual.actorPanel);
+            setTimeout(() => panelActor.classList.remove(visual.actorPanel), 900);
+        }
+    }
+
+    const iconoAnimado = document.createElement('span');
+    iconoAnimado.className = `vfx-visual ${visual.visual}`;
+    iconoAnimado.textContent = visual.icono;
+    vfxAnimaciones.appendChild(iconoAnimado);
+    iconoAnimado.addEventListener('animationend', () => iconoAnimado.remove(), { once: true });
+    setTimeout(() => iconoAnimado.remove(), 1500);
 }
 
 function crearTag(texto, claseExtra) {
@@ -1336,6 +1424,7 @@ function crearTag(texto, claseExtra) {
 }
 
 function renderizarEstadosCombate(jugadores, turnoDe) {
+    idsCombatientes = jugadores.map(jugador => jugador.id);
     jugadores.forEach((j, idx) => {
         const n = idx + 1;
         const esYo = j.id === socket.id;

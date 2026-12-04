@@ -38,6 +38,8 @@ Videojuego multijugador en tiempo real con mundo 2D y duelos PvP por turnos impu
 - **Chat global y de combate** con selección de canal y emojis.
 - **Tienda de pasivas:** compra y equipa una mejora permanente con puntos de victoria; la curación completa en zona segura cuesta 10 puntos.
 - **Mundo ampliado y misión de inicio:** mundo lógico de 1200×660, cámara adaptable, minimapa, cuatro NPC/estaciones con diálogos de orientación, comandos Linux y reglas PvP, y objetivos para conocer las zonas, la tienda y el ranking.
+- **Interfaz adaptable a móviles:** cruceta táctil, HUD reordenado para pantallas pequeñas y guía de zonas minimizada al completar los cuatro objetivos, con opción para volver a abrirla.
+- **Efectos visuales de combate** diferenciados para ataques, curaciones, mejoras, debilitaciones, veneno, purga, contraataques y fallos.
 - **Persistencia** de puntuación, pasivas y resultados de combate mediante MariaDB.
 
 ---
@@ -46,7 +48,9 @@ Videojuego multijugador en tiempo real con mundo 2D y duelos PvP por turnos impu
 - **WASD o flechas:** mover al personaje por el mundo.
 - **Q:** hablar con una guía/estación cercana.
 - **E:** retar al jugador cercano cuando sea válido.
+- **Móviles:** usa la cruceta táctil en pantalla para moverte y los botones del HUD para las acciones disponibles.
 - **Botones del panel del mundo:** abrir tienda y ranking, curarse en Ciudad Alianza o ver combates activos como espectador. Los espectadores pueden reaccionar y usar el chat del combate.
+- **Guía de zonas:** al completar los cuatro objetivos, se minimiza para liberar espacio; pulsa **VER GUÍA** para desplegarla de nuevo.
 
 ---
 
@@ -165,9 +169,9 @@ nohup node server.js > app.log 2>&1 &
 - **`roles.js`:** Catálogo de 20 roles (4 por rama: Marcial, Arcana, Sagrada, Sigilo e Híbrida) y una clase oculta. Cada rol define estadísticas, lore, pasiva, debuff y menús de ataque, apoyo y debuff.
 - **`db.js`:** Pool `mysql2/promise` configurado con `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASS` y `DB_NAME`.
 - **`public/index.html`:** Estructura las pantallas de selección, mundo y combate, más los modales de diálogo, tienda y ranking y el chat.
-- **`public/client.js`:** Gestiona roles, sprites SVG, canvas y cámara que sigue al jugador, minimapa, interacciones con NPC/estaciones, objetivos de bienvenida, tienda, ranking, chat y combate.
+- **`public/client.js`:** Gestiona roles, sprites SVG, canvas y cámara que sigue al jugador, minimapa, controles táctiles, interacciones con NPC/estaciones, objetivos de bienvenida y guía minimizable, tienda, ranking, chat y efectos de combate.
 - **Renderizado/red del cliente:** Conserva `imageSmoothingEnabled = false`, ordena entidades por Y, interpola posiciones remotas entre snapshots y desactiva el movimiento/interacción del juego cuando el foco está en un campo de texto.
-- **`public/style.css`:** Tema pixel-art adaptable; organiza HUD, mapa, panel de objetivos, arena, modales y chat para distintas pantallas.
+- **`public/style.css`:** Tema pixel-art adaptable; organiza HUD, mapa, panel de objetivos, arena, efectos visuales, modales y chat para distintas pantallas.
 - **`sql/database.sql`:** Esquema inicial de usuarios, pasivas, preguntas y combates, además de 5 preguntas de muestra.
 - **`scripts/generar_preguntas.js`:** Construye el seed SQL a partir de preguntas base y variaciones sobre permisos, comandos, conceptos de sistemas operativos y casos prácticos.
 
@@ -283,11 +287,16 @@ Estos hitos resumen la evolución funcional documentada del proyecto; no represe
 - NPC y estaciones con diálogos de orientación sobre el mundo, Linux y las reglas de combate.
 - Objetivos de bienvenida para explorar zonas e interactuar con la tienda y el ranking.
 
-### v1.3 — Simulación compartida (actual)
+### v1.3 — Simulación compartida
 - Constantes y reglas de movimiento, límites, zonas y colisiones compartidas entre servidor y cliente en `shared/`.
 - Renderizado pixel-art sin suavizado, orden de dibujo por eje Y e interpolación de jugadores remotos.
 - Bloqueo de controles de juego cuando el foco está en campos de texto y respaldo para conservar la selección si no se cargan los módulos compartidos.
 - La versión del repositorio debe sincronizarse con Debian para que estos cambios estén disponibles en el servidor desplegado.
+
+### v1.4 — Adaptación móvil y combate (actual)
+- Cruceta táctil y HUD adaptable a móviles; la guía de zonas se minimiza automáticamente al completar todos sus objetivos y puede volver a desplegarse.
+- Chat y reacciones disponibles para espectadores de combates, con acceso al chat integrado en las interfaces del mapa y del combate.
+- Efectos visuales diferenciados según la acción de combate y reasignación de teclas: **Q** para dialogar y **E** para retar.
 
 ## 👥 Autores
 - **Franco Antony Casimiro Coronado** — Desarrollo, integración de base de datos y despliegue en Debian ([@frankocasimiro10-hue](https://github.com/frankocasimiro10-hue))

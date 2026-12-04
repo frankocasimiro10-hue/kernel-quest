@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Kernel Quest: Debian Chronicles</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -82,17 +82,24 @@
                 </div>
             </div>
 
-            <aside class="dq-box mundo-side-panel" aria-label="Objetivos y controles">
+            <aside id="panel-guia-zonas" class="dq-box mundo-side-panel" aria-label="Objetivos y controles">
                 <div class="side-panel-header">
                     <h3>🗺️ GUÍA DE ZONAS</h3>
-                    <span id="objetivos-progreso">0/4</span>
+                    <div class="guia-header-acciones">
+                        <span id="objetivos-progreso">0/4</span>
+                        <button id="btn-toggle-guia" type="button" class="btn-toggle-guia oculto"
+                                aria-controls="contenido-guia-zonas" aria-expanded="true"
+                                onclick="alternarGuiaZonas()">MINIMIZAR</button>
+                    </div>
                 </div>
-                <p class="side-panel-desc">Explora las zonas amplias, habla con las estaciones y prepárate para los duelos.</p>
-                <ul id="lista-objetivos" class="lista-objetivos"></ul>
-                <div class="side-panel-leyenda">
-                    <div><strong style="color:#00ff88;">■ Ciudad Alianza:</strong> Zona segura, fuente curativa, Lab SO y tienda.</div>
-                    <div><strong style="color:#ffd700;">■ Belicista:</strong> Duelos entre Alianza y Renegados.</div>
-                    <div><strong style="color:#ff4d6d;">■ Caos:</strong> PvP libre y 65% de Oráculo.</div>
+                <div id="contenido-guia-zonas" class="guia-contenido">
+                    <p class="side-panel-desc">Explora las zonas amplias, habla con las estaciones y prepárate para los duelos.</p>
+                    <ul id="lista-objetivos" class="lista-objetivos"></ul>
+                    <div class="side-panel-leyenda">
+                        <div><strong style="color:#00ff88;">■ Ciudad Alianza:</strong> Zona segura, fuente curativa, Lab SO y tienda.</div>
+                        <div><strong style="color:#ffd700;">■ Belicista:</strong> Duelos entre Alianza y Renegados.</div>
+                        <div><strong style="color:#ff4d6d;">■ Caos:</strong> PvP libre y 65% de Oráculo.</div>
+                    </div>
                 </div>
             </aside>
         </div>
@@ -106,6 +113,7 @@
                 <button id="btn-ranking" type="button" class="dq-cmd-mini" onclick="abrirRanking()">🏆 RANKING</button>
                 <button id="btn-retar" type="button" class="dq-cmd-retar oculto" onclick="retarCercano()">⚔️ RETAR (E)</button>
                 <button id="btn-espectar" type="button" class="dq-cmd-mini" onclick="abrirEspectador()">👁️ VER COMBATES</button>
+                <button id="btn-chat-mundo" type="button" class="dq-cmd-mini btn-chat-inline" onclick="alternarChat()">💬 CHAT</button>
             </div>
         </div>
     </section>
@@ -136,6 +144,7 @@
                         <button type="button" onclick="enviarReaccion('😎 Easy!')">😎</button>
                         <button type="button" onclick="enviarReaccion('💀 Uff!')">💀</button>
                         <button type="button" onclick="enviarReaccion('⚡ ¡Toma!')">⚡</button>
+                        <button id="btn-chat-combate" type="button" class="btn-chat-inline" onclick="alternarChat()">💬 CHAT</button>
                         <button type="button" class="btn-retirarse" onclick="retirarseCombate()">🏳️ RETIRARSE</button>
                         <button id="btn-salir-espectador" type="button" class="btn-salir-espectador oculto" onclick="salirEspectador()">VOLVER AL MAPA</button>
                     </div>
@@ -154,6 +163,7 @@
 
                 <div id="globo-reaccion" class="globo-reaccion oculto"></div>
                 <div id="texto-flotante" class="texto-flotante"></div>
+                <div id="vfx-animaciones" class="vfx-animaciones" aria-hidden="true"></div>
 
                 <div class="combatiente-rival-visual">
                     <div id="sprite-rival" class="sprite-grande"></div>
@@ -260,8 +270,7 @@
         </div>
     </div>
 
-    <!-- ================= CHAT FLOTANTE GLOBAL / COMBATE ================= -->
-    <button id="chat-launcher" type="button" class="chat-launcher oculto" onclick="alternarChat()">💬 CHAT</button>
+    <!-- ================= CHAT GLOBAL / COMBATE ================= -->
     <aside id="chat-panel" class="dq-box chat-panel oculto">
         <div class="chat-header">
             <span>💬 CHAT</span>
