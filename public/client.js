@@ -114,6 +114,7 @@ let objetivoCercano = null;
 let npcCercano = null;
 let enMapaActivo = false;
 let dialogoActivo = false;
+let espectandoCombate = false;
 const ESCALA_MUNDO = WORLD.scale;
 const ANCHO_MUNDO_LOGICO = WORLD.logicalWidth;
 const ALTO_MUNDO_LOGICO = WORLD.logicalHeight;
@@ -326,8 +327,11 @@ let camaraY = 0;
 
 function ajustarCanvasMapa() {
     const wrap = canvas.parentElement;
-    const ancho = wrap ? Math.max(320, wrap.clientWidth) : 960;
-    const alto = wrap ? Math.max(360, Math.min(WORLD.height, Math.round(ancho * 0.56))) : 540;
+    const ancho = wrap ? Math.max(240, wrap.clientWidth) : 960;
+    const pantallaCompacta = window.matchMedia('(max-width: 900px)').matches;
+    const altoMinimo = pantallaCompacta ? 240 : 360;
+    const altoMaximo = pantallaCompacta ? Math.max(altoMinimo, Math.round(window.innerHeight * 0.56)) : WORLD.height;
+    const alto = wrap ? Math.max(altoMinimo, Math.min(WORLD.height, Math.round(ancho * 0.56), altoMaximo)) : 540;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
     vistaAncho = ancho;
@@ -348,6 +352,28 @@ const posAnteriores = {};
 function limpiarTeclasJuego() {
     Object.keys(teclas).forEach(k => { teclas[k] = false; });
 }
+
+document.querySelectorAll('.control-direccion').forEach((boton) => {
+    const direccion = boton.dataset.move;
+    const soltar = (evento) => {
+        teclas[direccion] = false;
+        if (evento && boton.hasPointerCapture(evento.pointerId)) {
+            boton.releasePointerCapture(evento.pointerId);
+        }
+    };
+
+    boton.addEventListener('pointerdown', (evento) => {
+        evento.preventDefault();
+        if (!enMapaActivo || dialogoActivo) return;
+        teclas[direccion] = true;
+        boton.setPointerCapture(evento.pointerId);
+    });
+    boton.addEventListener('pointerup', soltar);
+    boton.addEventListener('pointercancel', soltar);
+    boton.addEventListener('lostpointercapture', () => {
+        teclas[direccion] = false;
+    });
+});
 
 document.addEventListener('focusin', () => {
     if (estaEscribiendoTexto()) limpiarTeclasJuego();
@@ -567,12 +593,10 @@ window.addEventListener('keydown', (e) => {
     if (!enMapaActivo || dialogoActivo) return;
     const k = e.key.toLowerCase();
     teclas[k] = true;
-    if (k === 'e' && !e.repeat) {
-        if (npcCercano) {
-            abrirDialogoNPC(npcCercano.id);
-        } else if (objetivoCercano) {
-            socket.emit('retarJugador', objetivoCercano.id);
-        }
+    if (k === 'q' && !e.repeat && npcCercano) {
+        abrirDialogoNPC(npcCercano.id);
+    } else if (k === 'e' && !e.repeat && objetivoCercano) {
+        socket.emit('retarJugador', objetivoCercano.id);
     }
 });
 
@@ -665,6 +689,53 @@ window.abrirRanking = async () => {
         mensaje.textContent = error.message || 'Error al cargar el ranking.';
     }
 };
+window.abrirEspectador = () => {
+    const modal = document.getElementById('modal-espectador');
+    document.getElementById('combates-lista').replaceChildren();
+    document.getElementById('espectador-mensaje').textContent = 'Buscando combates...';
+    modal.classList.remove('oculto');
+    socket.emit('listarCombates');
+};
+window.salirEspectador = () => socket.emit('salirEspectador');
+socket.on('combatesActivos', (combates) => {
+    const lista = document.getElementById('combates-lista');
+    const mensaje = document.getElementById('espectador-mensaje');
+    lista.replaceChildren();
+    if (!combates.length) {
+        mensaje.textContent = 'No hay combates activos en este momento.';
+        return;
+    }
+
+    mensaje.textContent = 'Elige un combate para verlo y participar en el chat.';
+    combates.forEach((combate) => {
+        const fila = document.createElement('div');
+        fila.className = 'combate-espectador';
+        const detalle = document.createElement('span');
+        detalle.textContent = `${combate.jugadores.join(' vs ')} · ${combate.escenario}`;
+        const boton = document.createElement('button');
+        boton.type = 'button';
+        boton.className = 'dq-cmd-mini';
+        boton.textContent = 'VER';
+        boton.addEventListener('click', () => {
+            boton.disabled = true;
+            socket.timeout(5000).emit('espectarCombate', combate.id, (error, respuesta) => {
+                boton.disabled = false;
+                if (error || !respuesta || !respuesta.ok) {
+                    mensaje.textContent = error
+                        ? 'No se pudo confirmar la entrada al combate. Inténtalo otra vez.'
+                        : respuesta.mensaje;
+                } else {
+                    modal.classList.add('oculto');
+                }
+            });
+        });
+        fila.append(detalle, boton);
+        lista.appendChild(fila);
+    });
+});
+socket.on('errorEspectador', (mensaje) => {
+    document.getElementById('espectador-mensaje').textContent = mensaje;
+});
 window.cerrarModal = (id) => {
     document.getElementById(id).classList.add('oculto');
     if (id === 'modal-dialogo-npc') dialogoActivo = false;
@@ -796,7 +867,13 @@ function mostrarAvisoMundo(txt) {
 
 socket.on('avisoMundo', mostrarAvisoMundo);
 socket.on('volverAlMapa', (msg) => {
+    const volverDeEspectador = espectandoCombate;
+    espectandoCombate = false;
     mostrarPantalla('mundo');
+    if (volverDeEspectador) {
+        document.getElementById('chat-canal').value = 'mundo';
+        document.getElementById('chat-panel').classList.add('oculto');
+    }
     mostrarAvisoMundo(msg);
 });
 
@@ -1095,7 +1172,7 @@ function dibujarMapa(tiempo = 0) {
         const btnHablar = document.getElementById('btn-hablar');
         if (npcCercano && !yo.enCombate) {
             btnHablar.classList.remove('oculto');
-            btnHablar.textContent = `💬 HABLAR CON ${npcCercano.nombre.split(' · ')[0]} (E)`;
+            btnHablar.textContent = `💬 HABLAR CON ${npcCercano.nombre.split(' · ')[0]} (Q)`;
         } else {
             btnHablar.classList.add('oculto');
         }
@@ -1305,21 +1382,35 @@ function renderizarEstadosCombate(jugadores, turnoDe) {
 }
 
 socket.on('estadoCombate', (datos) => {
+    espectandoCombate = !datos.jugadores.some(jugador => jugador.id === socket.id);
     mostrarPantalla('combate');
+    document.getElementById('estado-espectador').classList.toggle('oculto', !espectandoCombate);
+    document.getElementById('btn-salir-espectador').classList.toggle('oculto', !espectandoCombate);
+    document.querySelector('.btn-retirarse').classList.toggle('oculto', espectandoCombate);
+    if (espectandoCombate) {
+        document.getElementById('chat-canal').value = 'combate';
+        document.getElementById('chat-panel').classList.remove('oculto');
+    }
     if (datos.escenario) {
         escenarioBox.classList.remove('bg-bosque', 'bg-castillo', 'bg-volcan', 'bg-mazmorra');
         escenarioBox.classList.add(datos.escenario.id);
         escenarioNombre.textContent = datos.escenario.nombre;
     }
     renderizarEstadosCombate(datos.jugadores, datos.turnoDe);
-    document.getElementById('timer-fase').textContent = datos.turnoDe === socket.id ? 'Tu turno' : 'Turno rival';
+    document.getElementById('timer-fase').textContent = espectandoCombate
+        ? 'Modo espectador'
+        : (datos.turnoDe === socket.id ? 'Tu turno' : 'Turno rival');
     if (datos.log) document.getElementById('log-dq').textContent = datos.log;
 
     document.getElementById('panel-pregunta').classList.add('oculto');
     submenuComandos.classList.add('oculto');
     pregTimer.classList.add('oculto');
 
-    if (datos.estado === 'eligiendo' && datos.turnoDe === socket.id) {
+    if (espectandoCombate) {
+        menuComandos.classList.add('oculto');
+        document.getElementById('panel-pasiva').classList.add('oculto');
+        document.getElementById('panel-pregunta').classList.add('oculto');
+    } else if (datos.estado === 'eligiendo' && datos.turnoDe === socket.id) {
         menuComandos.classList.remove('oculto');
         document.getElementById('panel-pasiva').classList.add('oculto');
     } else if (datos.estado !== 'evento_pasiva') {
@@ -1329,6 +1420,7 @@ socket.on('estadoCombate', (datos) => {
 });
 
 socket.on('eventoPasiva', (info) => {
+    if (espectandoCombate) return;
     menuComandos.classList.add('oculto');
     submenuComandos.classList.add('oculto');
     document.getElementById('panel-pasiva').classList.remove('oculto');
@@ -1337,6 +1429,7 @@ socket.on('eventoPasiva', (info) => {
 });
 
 socket.on('mostrarPregunta', (datos) => {
+    if (espectandoCombate) return;
     document.getElementById('panel-pregunta').classList.remove('oculto');
     document.getElementById('preg-titulo').textContent = datos.titulo;
     document.getElementById('preg-dif').textContent = datos.dificultad;
@@ -1371,7 +1464,9 @@ socket.on('faseTimer', (datos) => {
     }
     const fases = { accion: 'Elegir acción', pregunta: 'Responder pregunta', contraataque: 'Contraataque', oraculo: 'Decidir pasiva' };
     const propio = datos.jugadorId === socket.id;
-    document.getElementById('timer-fase').textContent = `${propio ? 'Tu turno' : 'Turno rival'} · ${fases[datos.tipo] || 'Combate'}`;
+    document.getElementById('timer-fase').textContent = espectandoCombate
+        ? `Espectando · ${fases[datos.tipo] || 'Combate'}`
+        : `${propio ? 'Tu turno' : 'Turno rival'} · ${fases[datos.tipo] || 'Combate'}`;
 });
 socket.on('tickTiempo', (seg) => {
     pregTimer.textContent = `⏱️ ${seg}s`;
@@ -1380,7 +1475,7 @@ socket.on('tickTiempo', (seg) => {
 });
 socket.on('tickInactividad', (datos) => {
     const contador = document.getElementById('timer-inactividad');
-    const jugador = datos.jugadorId === socket.id ? 'Tú' : (datos.nombre || '—');
+    const jugador = espectandoCombate ? (datos.nombre || '—') : (datos.jugadorId === socket.id ? 'Tú' : (datos.nombre || '—'));
     document.getElementById('timer-inactivo-jugador').textContent = jugador;
     contador.textContent = `${datos.segundos}s`;
     contador.classList.toggle('timer-urgente', datos.segundos <= 20);

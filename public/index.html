@@ -74,6 +74,12 @@
             <div class="canvas-wrap">
                 <canvas id="mapa-canvas"></canvas>
                 <div id="aviso-mundo" class="aviso-mundo oculto"></div>
+                <div id="controles-moviles" class="controles-moviles" role="group" aria-label="Controles de movimiento">
+                    <button type="button" class="control-direccion control-arriba" data-move="arrowup" aria-label="Mover arriba">▲</button>
+                    <button type="button" class="control-direccion control-izquierda" data-move="arrowleft" aria-label="Mover a la izquierda">◀</button>
+                    <button type="button" class="control-direccion control-derecha" data-move="arrowright" aria-label="Mover a la derecha">▶</button>
+                    <button type="button" class="control-direccion control-abajo" data-move="arrowdown" aria-label="Mover abajo">▼</button>
+                </div>
             </div>
 
             <aside class="dq-box mundo-side-panel" aria-label="Objetivos y controles">
@@ -92,13 +98,14 @@
         </div>
 
         <div class="hud-bottom">
-            <span>WASD / Flechas: Moverse · E: Interactuar / Retar</span>
+            <span class="instrucciones-movimiento">WASD / Flechas: Moverse · Q: Dialogar · E: Retar</span>
             <div class="hud-acciones">
-                <button id="btn-hablar" type="button" class="dq-cmd-mini oculto" onclick="hablarConNPC()">💬 HABLAR (E)</button>
+                <button id="btn-hablar" type="button" class="dq-cmd-mini oculto" onclick="hablarConNPC()">💬 HABLAR (Q)</button>
                 <button id="btn-descansar" type="button" class="dq-cmd-mini oculto" onclick="descansarZonaSegura()">💚 CURAR (10 pts)</button>
                 <button id="btn-tienda" type="button" class="dq-cmd-mini" onclick="abrirTienda()">🛒 TIENDA</button>
                 <button id="btn-ranking" type="button" class="dq-cmd-mini" onclick="abrirRanking()">🏆 RANKING</button>
                 <button id="btn-retar" type="button" class="dq-cmd-retar oculto" onclick="retarCercano()">⚔️ RETAR (E)</button>
+                <button id="btn-espectar" type="button" class="dq-cmd-mini" onclick="abrirEspectador()">👁️ VER COMBATES</button>
             </div>
         </div>
     </section>
@@ -124,11 +131,13 @@
                 <div class="escenario-header">
                     <span id="escenario-nombre" class="escenario-badge">🌲 BOSQUE BINARIO</span>
                     <div class="reacciones-bar">
+                        <span id="estado-espectador" class="estado-espectador oculto">ESPECTADOR</span>
                         <button type="button" onclick="enviarReaccion('🔥 ¡GG!')">🔥</button>
                         <button type="button" onclick="enviarReaccion('😎 Easy!')">😎</button>
                         <button type="button" onclick="enviarReaccion('💀 Uff!')">💀</button>
                         <button type="button" onclick="enviarReaccion('⚡ ¡Toma!')">⚡</button>
                         <button type="button" class="btn-retirarse" onclick="retirarseCombate()">🏳️ RETIRARSE</button>
+                        <button id="btn-salir-espectador" type="button" class="btn-salir-espectador oculto" onclick="salirEspectador()">VOLVER AL MAPA</button>
                     </div>
                 </div>
 
@@ -237,6 +246,17 @@
             </div>
             <p id="ranking-mensaje" class="modal-mensaje"></p>
             <ol id="ranking-lista" class="ranking-lista"></ol>
+        </div>
+    </div>
+
+    <div id="modal-espectador" class="modal-backdrop oculto">
+        <div class="dq-box modal-box">
+            <div class="modal-header">
+                <h3>👁️ COMBATES EN CURSO</h3>
+                <button type="button" class="btn-volver" onclick="cerrarModal('modal-espectador')">✕</button>
+            </div>
+            <p id="espectador-mensaje" class="modal-mensaje">Buscando combates...</p>
+            <div id="combates-lista" class="combates-lista"></div>
         </div>
     </div>
 

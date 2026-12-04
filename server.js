@@ -408,7 +408,8 @@ function crearInstanciaCombate(j1, j2, zonaId) {
         timerInactividad: null,
         ultimaActividad: { [j1.id]: Date.now(), [j2.id]: Date.now() },
         tiempoRestante: 0,
-        baraja: { facil: [], medio: [], dificil: [] }
+        baraja: { facil: [], medio: [], dificil: [] },
+        espectadores: new Set()
     };
 
     salasCombate[salaId] = sala;
@@ -442,11 +443,43 @@ function crearInstanciaCombate(j1, j2, zonaId) {
 function emitirEstadoSala(sala, log = '') {
     io.to(sala.salaId).emit('estadoCombate', {
         estado: sala.estado,
-        jugadores: sala.jugadores,
+        jugadores: sala.jugadores.map(mapearJugadorCombate),
         turnoDe: sala.jugadores[sala.turnoIndex].id,
         escenario: sala.escenario,
         log
     });
+}
+
+function mapearJugadorCombate(jugador) {
+    return {
+        id: jugador.id,
+        nombre: jugador.nombre,
+        icono: jugador.icono,
+        rolNombre: jugador.rolNombre,
+        rama: jugador.rama,
+        color: jugador.color,
+        color2: jugador.color2,
+        hp: jugador.hp,
+        hpMax: jugador.hpMax,
+        contraataque: jugador.contraataque,
+        stats: { ...jugador.stats },
+        despertarTurnos: jugador.despertarTurnos,
+        tienePasiva: jugador.tienePasiva,
+        pasivaInfo: jugador.pasivaInfo ? { nombre: jugador.pasivaInfo.nombre } : null,
+        pasivaTienda: jugador.pasivaTienda,
+        buffAtk: jugador.buffAtk,
+        sobrevoltaje: jugador.sobrevoltaje,
+        escudoCuantico: jugador.escudoCuantico,
+        buffDefTurnos: jugador.buffDefTurnos,
+        debuffAtkTurnos: jugador.debuffAtkTurnos,
+        throttlingTurnos: jugador.throttlingTurnos,
+        debuffDefTurnos: jugador.debuffDefTurnos,
+        debuffVulnTurnos: jugador.debuffVulnTurnos,
+        corrupcionTurnos: jugador.corrupcionTurnos,
+        venenoTurnos: jugador.venenoTurnos,
+        debuffRolTurnos: jugador.debuffRolTurnos,
+        menu: jugador.menu
+    };
 }
 
 function verificarDespertar(defensor) {
@@ -570,6 +603,15 @@ function cerrarCombate(sala, ganador, perdedor, motivoExtra = '') {
                 sg.emit('volverAlMapa', `🏆 ¡Victoria! Regresas al mapa como vencedor.`);
             }
         }
+        sala.espectadores.forEach(espectadorId => {
+            const espectador = io.sockets.sockets.get(espectadorId);
+            if (espectador) {
+                espectador.leave(sala.salaId);
+                espectador.data.salaEspectada = null;
+                espectador.emit('volverAlMapa', 'El combate que estabas viendo terminó.');
+            }
+        });
+        sala.espectadores.clear();
         delete salasCombate[sala.salaId];
     }, 3000);
     return true;
@@ -635,7 +677,12 @@ function finalizarTurnoSala(sala, log, explicacion = null, efecto = null) {
     const oponente = sala.jugadores[1 - sala.turnoIndex];
 
     reducirContadores(activo);
-    io.to(sala.salaId).emit('resultadoAccion', { log, explicacion, jugadores: sala.jugadores, efecto });
+    io.to(sala.salaId).emit('resultadoAccion', {
+        log,
+        explicacion,
+        jugadores: sala.jugadores.map(mapearJugadorCombate),
+        efecto
+    });
 
     if (oponente.hp <= 0 || activo.hp <= 0) {
         const ganador = oponente.hp <= 0 ? activo : oponente;
@@ -735,7 +782,7 @@ function procesarRespuestaSala(sala, idx, porTiempo = false) {
             io.to(sala.salaId).emit('resultadoAccion', {
                 log: `❌ ${activo.nombre} falló ${hab.nombre}. ${oponente.nombre} (+${carga}%) ¡ACTIVA ${tituloContra}!`,
                 explicacion: null,
-                jugadores: sala.jugadores,
+                jugadores: sala.jugadores.map(mapearJugadorCombate),
                 efecto: { tipo: 'buff', texto: esCompleto ? '🔥 CONTRA 100%' : '⚡ CONTRAATAQUE' }
             });
 
@@ -1011,12 +1058,72 @@ io.on('connection', (socket) => {
         crearInstanciaCombate(retador, objetivo, retador.zonaId);
     });
 
+    socket.on('listarCombates', () => {
+        const jugador = jugadoresMundo[socket.id];
+        if (!jugador || jugador.enCombate) {
+            socket.emit('errorEspectador', 'Solo puedes elegir un combate desde el mapa.');
+            return;
+        }
+        const combates = Object.values(salasCombate)
+            .filter(sala => sala.estado !== 'fin')
+            .map(sala => ({
+                id: sala.salaId,
+                jugadores: sala.jugadores.map(j => j.nombre),
+                escenario: sala.escenario.nombre
+            }));
+        socket.emit('combatesActivos', combates);
+    });
+
+    socket.on('espectarCombate', (salaId, acknowledge) => {
+        const responder = (ok, mensaje) => {
+            if (typeof acknowledge === 'function') acknowledge({ ok, mensaje });
+        };
+        const jugador = jugadoresMundo[socket.id];
+        const sala = typeof salaId === 'string' ? salasCombate[salaId] : null;
+        if (!jugador || jugador.enCombate) {
+            responder(false, 'No puedes entrar como espectador desde un combate activo.');
+            return;
+        }
+        if (!sala || sala.estado === 'fin') {
+            responder(false, 'Ese combate ya terminó. Actualiza la lista.');
+            return;
+        }
+
+        if (socket.data.salaEspectada) {
+            const salaAnterior = salasCombate[socket.data.salaEspectada];
+            if (salaAnterior) salaAnterior.espectadores.delete(socket.id);
+            socket.leave(socket.data.salaEspectada);
+        }
+        socket.data.salaEspectada = sala.salaId;
+        sala.espectadores.add(socket.id);
+        socket.join(sala.salaId);
+        socket.emit('estadoCombate', {
+            estado: sala.estado,
+            jugadores: sala.jugadores.map(mapearJugadorCombate),
+            turnoDe: sala.jugadores[sala.turnoIndex].id,
+            escenario: sala.escenario,
+            log: '👁️ Estás viendo este combate como espectador.'
+        });
+        responder(true, 'Entraste al combate como espectador.');
+    });
+
+    socket.on('salirEspectador', () => {
+        const salaId = socket.data.salaEspectada;
+        if (!salaId) return;
+        const sala = salasCombate[salaId];
+        if (sala) sala.espectadores.delete(socket.id);
+        socket.leave(salaId);
+        socket.data.salaEspectada = null;
+        socket.emit('volverAlMapa', 'Has salido del modo espectador.');
+    });
+
     socket.on('reaccion', (mensaje) => {
         const j = jugadoresMundo[socket.id];
-        if (!j || !j.salaCombate) return;
-        const sala = salasCombate[j.salaCombate];
-        if (sala) marcarActividad(sala, j.id);
-        io.to(j.salaCombate).emit('mostrarReaccion', {
+        const salaId = j && (j.salaCombate || socket.data.salaEspectada);
+        const sala = salaId && salasCombate[salaId];
+        if (!j || !sala || sala.estado === 'fin') return;
+        if (j.salaCombate) marcarActividad(sala, j.id);
+        io.to(salaId).emit('mostrarReaccion', {
             autor: j.nombre,
             texto: String(mensaje || '').substring(0, 24)
         });
@@ -1138,18 +1245,21 @@ io.on('connection', (socket) => {
             return;
         }
         if (canal === 'combate') {
-            if (!jugador.salaCombate || !salasCombate[jugador.salaCombate]) {
-                const error = 'El chat de combate solo está disponible durante un duelo.';
+            const salaId = jugador.salaCombate || socket.data.salaEspectada;
+            const sala = salaId && salasCombate[salaId];
+            if (!sala || sala.estado === 'fin') {
+                const error = 'El chat de combate solo está disponible durante un duelo activo o como espectador.';
                 socket.emit('errorChat', error);
                 responder(false, error);
                 return;
             }
-            marcarActividad(salasCombate[jugador.salaCombate], jugador.id);
+            if (jugador.salaCombate) marcarActividad(sala, jugador.id);
         }
         socket.data.ultimoChat = ahora;
         const mensaje = { autor: jugador.nombre, texto: contenido, hora: ahora };
         if (canal === 'combate') {
-            io.to(jugador.salaCombate).emit('mensajeChat', { ...mensaje, canal });
+            const salaId = jugador.salaCombate || socket.data.salaEspectada;
+            io.to(salaId).emit('mensajeChat', { ...mensaje, canal });
         } else {
             io.emit('mensajeChat', { ...mensaje, canal: 'mundo' });
         }
@@ -1274,6 +1384,10 @@ io.on('connection', (socket) => {
     });
 
     socket.on('disconnect', () => {
+        const salaEspectada = socket.data.salaEspectada;
+        if (salaEspectada && salasCombate[salaEspectada]) {
+            salasCombate[salaEspectada].espectadores.delete(socket.id);
+        }
         const j = jugadoresMundo[socket.id];
         if (!j) return;
 

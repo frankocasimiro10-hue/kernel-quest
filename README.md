@@ -44,8 +44,9 @@ Videojuego multijugador en tiempo real con mundo 2D y duelos PvP por turnos impu
 
 ## 🕹️ Controles del juego
 - **WASD o flechas:** mover al personaje por el mundo.
-- **E:** hablar con una guía/estación cercana o retar al jugador cercano cuando sea válido.
-- **Botones del panel del mundo:** abrir tienda y ranking, o curarse en Ciudad Alianza.
+- **Q:** hablar con una guía/estación cercana.
+- **E:** retar al jugador cercano cuando sea válido.
+- **Botones del panel del mundo:** abrir tienda y ranking, curarse en Ciudad Alianza o ver combates activos como espectador. Los espectadores pueden reaccionar y usar el chat del combate.
 
 ---
 
